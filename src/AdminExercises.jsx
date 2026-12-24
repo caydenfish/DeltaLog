@@ -159,7 +159,7 @@ export default function AdminExercises({ user, onClose }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, background: T.bg, zIndex: 30, display: "flex", justifyContent: "center", overflowY: "auto" }}>
-      <div style={{ width: "100%", maxWidth: 400, minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <div style={{ width: "100%", maxWidth: 400, minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
         <div style={{ padding: "18px 16px 12px", borderBottom: `1px solid ${T.line}`, display: "grid", gridTemplateColumns: "auto 1fr auto", alignItems: "center", gap: 8, position: "sticky", top: 0, background: T.bg, zIndex: 1 }}>
           <button onClick={onClose} aria-label="Close" style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, borderRadius: 8, padding: "4px 10px", fontSize: 13 }}>‹</button>
           <div style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 24, fontWeight: 700, color: T.text, textAlign: "center" }}>CUSTOM EXERCISES</div>
@@ -352,7 +352,7 @@ export default function AdminExercises({ user, onClose }) {
 
       {mergingRow && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(10,11,13,0.85)", zIndex: 40, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-          <div style={{ width: "100%", maxWidth: 400, maxHeight: "80vh", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "16px 16px 0 0", display: "flex", flexDirection: "column" }}>
+          <div style={{ width: "100%", maxWidth: 400, maxHeight: "80dvh", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "16px 16px 0 0", display: "flex", flexDirection: "column" }}>
             <div style={{ padding: 16, borderBottom: `1px solid ${T.line}` }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
                 <div style={{ fontSize: 15, fontWeight: 700, color: T.text }}>Merge "{mergingRow.name}" into…</div>

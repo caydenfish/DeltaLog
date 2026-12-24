@@ -270,7 +270,7 @@ export default function AdminBodyMapLabeler({ onClose }) {
       {error && <div style={{ color: T.danger, fontSize: 12, padding: "6px 16px" }}>{error}</div>}
 
       <div style={{ flex: 1, display: "flex", flexDirection: isNarrow ? "column" : "row", overflow: "hidden" }}>
-        <div ref={canvasRef} style={{ flex: isNarrow ? "0 0 55vh" : 1, overflow: "auto", background: "#f4f4f4", padding: 20 }}>
+        <div ref={canvasRef} style={{ flex: isNarrow ? "0 0 55dvh" : 1, overflow: "auto", background: "#f4f4f4", padding: 20 }}>
           {loading || !viewData ? (
             <InlineLoading />
           ) : (

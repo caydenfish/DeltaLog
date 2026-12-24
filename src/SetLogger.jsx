@@ -11,15 +11,17 @@ import { computeMuscleSetCounts, isWorkedExercise } from "./lib/volume";
 import { computeDOTS, dotsBand } from "./lib/dots";
 import { getPrefs, setPref, defaultWorkingSets } from "./lib/prefs";
 import { saveSessionState, loadSessionState, clearSessionState } from "./lib/sessionState";
-import { queueSetWrite, dropQueuedSet, flushPendingSets } from "./lib/setOutbox";
+import { queueSetWrite, dropQueuedSet, shiftQueuedSets, flushPendingSets } from "./lib/setOutbox";
 import { IDEOLOGIES } from "./lib/ideologies";
 import { smoothedE1RM } from "./lib/programEngine";
+import { activeDeload, deloadReason, deloadSets, deloadTarget, endDeload, isDeloadSession, sessionsForTarget, startDeload } from "./lib/deload";
 import { rangeForSet, isRangeChange, sanitizeScheme, resizeScheme, formatRange } from "./lib/repScheme";
 import RepSchemeEditor from "./RepSchemeEditor";
 import { GroupLiftRow, GroupLiftView } from "./GroupLift";
 import { useGroupSession, joinGroupSession, leaveGroupSession, fetchGroupSessionForWorkout, fetchGroupSession, publishGroupLift, setGroupHostExercises, displayName } from "./lib/social";
 import ExerciseThumb from "./ExerciseThumb";
 import EditWorkoutCard from "./EditWorkoutCard";
+import BackOffSheet from "./BackOffSheet";
 import CustomExerciseModal from "./CustomExerciseModal";
 import ExportWorkoutModal from "./ExportWorkoutModal";
 import LoadingScreen, { InlineLoading } from "./LoadingSpinner";
@@ -62,6 +64,7 @@ import {
   pauseWorkout,
   resumeWorkoutFromPause,
   saveExerciseDefaults,
+  saveExerciseDeload,
   fetchAllMachineNames,
   saveWorkoutSummary,
   saveWorkoutAsTemplate,
@@ -140,9 +143,30 @@ function targetFor(ex, range, unit, todaysWorkingSets = [], method = "rir_autore
     return { weight: ex.prescribedWeight, reps: ex.prescribedReps, anchored: true, baseE1RM: null, source: null, reasonText: ex.progressionReason, fromProgram: true };
   }
   const step = exerciseStep(ex, unit, todaysWorkingSets);
+  const backed = currentDeload(ex);
+  if (backed) {
+    const t = deloadTarget({ reason: backed.reason, e1rm: toDisplay(backed.e1rm, unit), weight: roundDisplay(toDisplay(backed.weight || 0, unit), unit) }, range, step);
+    const base = { ...t, anchored: true, baseE1RM: null, source: null, fromToday: false, deload: backed.reason };
+    // "Too heavy" is a normal hard session at a lower weight, so a missed
+    // set still brings the next one down. The others hold steady.
+    const out = backed.reason === "heavy" ? applyBackoffAdjustment(base, { ...ex, repScheme: null }, range, unit, todaysWorkingSets.filter((x) => x.weight <= t.weight), setIdx, step) : base;
+    return { ...out, step };
+  }
   const base = targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, step);
   const out = applyBackoffAdjustment(base, ex, range, unit, todaysWorkingSets, setIdx, step);
   return out ? { ...out, step } : out;
+}
+
+// The back-off in force on this exercise right now, if any (lib/deload.js).
+function currentDeload(ex) {
+  return ex ? activeDeload(ex.deload, ex.lastWeek?.[0]?.completedAt) : null;
+}
+
+// Working sets to do today. Always use this instead of ex.planned when
+// asking "is this exercise done": ex.planned stays at the full number so
+// it's intact when the back-off ends.
+function plannedOf(ex) {
+  return ex ? deloadSets(ex.planned, currentDeload(ex)) : 0;
 }
 
 // Loading increment for this exercise: 5 lb / 2.5 kg by default, half
@@ -202,7 +226,6 @@ function recentSessionsOf(ex) {
 function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, step) {
   const { low, high } = range;
   const hasScheme = Array.isArray(ex.repScheme) && ex.repScheme.length > 0;
-  const lastWorkingSets = ex.lastWeek.filter((s) => !s.isWarmup);
   // Weighted average of the best set from each of the last 3 sessions
   // (50/30/20, newest first) within the trailing 30 days. Replaced "best
   // set in the last 30 days" in v1.32.0: a max only ever moves up, so a
@@ -210,7 +233,12 @@ function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, s
   // deliberate drop in weight was undone the very next session. Averaging
   // still keeps one rough day from dragging the target down. Falls back
   // to lastWorkingSets when the window is empty.
-  const recentSessions = recentSessionsOf(ex);
+  // Sessions done while deliberately backed off don't count.
+  const recentSessions = sessionsForTarget(recentSessionsOf(ex), ex.deload);
+  const lastWasBackedOff = isDeloadSession(ex.lastWeek[0]?.completedAt, ex.deload);
+  const lastWorkingSets = lastWasBackedOff && recentSessions.length > 0
+    ? [...recentSessions[0].sets].sort((a, b) => a.set_number - b.set_number)
+    : ex.lastWeek.filter((s) => !s.isWarmup);
 
   // Double Progression: same weight session to session until the top of
   // the range is hit, then add one step and restart at the bottom. With a
@@ -276,6 +304,30 @@ function greedyPerSide(total, bar, unit, muscleGroup) {
   return { stack, leftover: rem };
 }
 
+// Machine details used to have their own notes box next to the exercise
+// note (v1.33.0 made it one). Folds any machine notes already saved into
+// the exercise note, labelled by machine, and drops the old field. Saving
+// either one afterwards writes both, so nothing is lost or doubled.
+function mergeNotes(savedSetup, savedNotes) {
+  const setup = savedSetup ? { ...savedSetup } : {};
+  let notes = savedNotes || "";
+  const add = (text, label) => {
+    const clean = (text || "").trim();
+    if (!clean || notes.includes(clean)) return;
+    notes = [notes, label ? `${label}: ${clean}` : clean].filter(Boolean).join("\n");
+  };
+  add(setup._machineNotes);
+  delete setup._machineNotes;
+  if (setup._machines) {
+    setup._machines = Object.fromEntries(Object.entries(setup._machines).map(([name, fields]) => {
+      const { _machineNotes, ...rest } = fields || {};
+      add(_machineNotes, name);
+      return [name, rest];
+    }));
+  }
+  return { setup, notes };
+}
+
 // newItem builds a workout slot from a hydrated library exercise (already
 // carrying lastWeek/sessions/savedNotes/savedSetup from hydrateExercise)
 // plus the id of the workout_exercises row that was just created for it.
@@ -284,8 +336,8 @@ const newItem = (hydrated, dbId, planned = defaultWorkingSets(), plannedWarmup =
   dbId,
   planned,
   plannedWarmup,
-  notes: hydrated.savedNotes || "",
-  setup: hydrated.savedSetup ? { ...hydrated.savedSetup } : {},
+  ...mergeNotes(hydrated.savedSetup, hydrated.savedNotes),
+  deload: hydrated.savedDeload || null,
   restSeconds: hydrated.savedRestSeconds || null, // null = use the global default
   warmupRestSeconds: hydrated.savedWarmupRestSeconds || null, // null = use the global warmup default
   // Sticky per-exercise focus override (exercise_defaults.ideology); null =
@@ -343,6 +395,14 @@ function setLabels(sets) {
 
 // Gap between set rows in the workout view's paired list.
 const ROW_GAP = 6;
+// Rows are sized so this many fill the screen exactly, whatever phone it
+// is: 2 warmups + 4 working sets. More than that scrolls.
+const ROWS_ON_SCREEN = 6;
+const ROW_MIN = 44;
+const ROW_MAX = 92;
+// Rest timer / next exercise / finish all share one slot of this height,
+// so the rows above never move.
+const FOOTER_H = 40;
 
 
 // Small colored (+/-) badge for the aggregate Volume/e1RM comparison at
@@ -355,7 +415,7 @@ function diffLabel(diff) {
   if (rounded === 0) return null;
   return (
     <span style={{ color: rounded > 0 ? T.green : T.accent, fontWeight: 700 }}>
-      ({rounded > 0 ? "+" : ""}{rounded})
+      ({rounded > 0 ? "+" : ""}{rounded.toLocaleString()})
     </span>
   );
 }
@@ -430,7 +490,7 @@ function FitTitle({ text, max = 24, min = 15, lineHeight = 1.12, style }) {
 //    you glance at before loading. Tap anywhere to log.
 //  - upcoming: last session had more sets than today has reached; shown
 //    dim with an empty today side.
-const PAIR_COLUMNS = (deleteMode) => `22px minmax(0, 1fr) 14px minmax(0, 1.3fr)${deleteMode ? " 22px" : ""}`;
+const PAIR_COLUMNS = (badge = 22) => `${badge}px minmax(0, 1fr) 14px minmax(0, 1.3fr)`;
 
 function compareSets(today, last) {
   if (!today || !last || !!today.isWarmup !== !!last.isWarmup) return null;
@@ -440,47 +500,52 @@ function compareSets(today, last) {
   return { glyph: "=", color: T.dim, label: "Matched last time" };
 }
 
-function PairedSetRow({ state, label, last, today, unit, deleteMode, selected, onToggleWarmup, onRowTap, onToggleSelect, onLogNext }) {
+// `h` is the row height for this screen (see rowH in SetLogger). Text
+// grows with it, so a tall phone gets bigger numbers instead of blank
+// space. `quiet` hides the beat/below arrow while backed off on purpose.
+function PairedSetRow({ state, label, warmup, last, today, unit, h, quiet, onToggleWarmup, onRowTap, onLogNext }) {
   const isLogged = state === "logged";
   const isNext = state === "next";
-  const cmp = isLogged ? compareSets(today, last) : null;
-  const warm = isLogged ? today.isWarmup : last && last.isWarmup;
+  const cmp = isLogged && !quiet ? compareSets(today, last) : null;
+  const k = Math.max(0, Math.min(1, (h - ROW_MIN) / (84 - ROW_MIN)));
+  const grow = (from, to) => Math.round((from + (to - from) * k) * 2) / 2;
+  const badge = grow(22, 28);
+  const todayText = isLogged ? `${today.weight} ${unit} × ${today.reps}` : "";
   const badgeStyle = {
-    width: 22, height: 22, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, padding: 0,
-    fontSize: 11, fontWeight: warm ? 700 : 500,
-    background: isNext ? "none" : warm ? "rgba(217,137,74,0.18)" : T.surface,
-    color: isNext ? T.accent : warm ? tc("#D9894A") : T.dim,
+    width: badge, height: badge, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, padding: 0, boxSizing: "border-box",
+    fontSize: grow(11, 13.5), fontWeight: warmup ? 700 : 500,
+    background: isNext ? "none" : warmup ? "rgba(217,137,74,0.18)" : T.surface,
+    color: isNext ? T.accent : warmup ? tc("#D9894A") : T.dim,
     border: isNext ? `1px solid ${T.accent}` : "none",
   };
-  const onClick = isLogged ? () => (deleteMode ? onToggleSelect() : onRowTap()) : isNext ? onLogNext : undefined;
+  const onClick = isLogged ? onRowTap : isNext ? onLogNext : undefined;
   return (
     <div
       onClick={onClick}
       role={onClick ? "button" : undefined}
+      aria-label={isLogged ? `Set ${label}, ${todayText}. Tap to edit or delete` : isNext ? `Log set ${label}` : undefined}
       style={{
-        display: "grid", gridTemplateColumns: PAIR_COLUMNS(deleteMode && isLogged), alignItems: "center", columnGap: 8,
-        minHeight: 54, boxSizing: "border-box", flexShrink: 0, padding: "6px 10px", borderRadius: 12,
-        background: selected ? "rgba(232,90,90,0.10)" : isLogged ? T.surface2 : "none",
-        border: isNext ? `1px dashed ${T.accent}` : `1px solid ${selected ? T.accent : isLogged ? T.line : "transparent"}`,
+        display: "grid", gridTemplateColumns: PAIR_COLUMNS(badge), alignItems: "center", columnGap: 8,
+        height: h, boxSizing: "border-box", flexShrink: 0, padding: "0 10px", borderRadius: 10,
+        background: isLogged ? T.surface2 : "none",
+        border: isNext ? `1px dashed ${T.accent}` : `1px solid ${isLogged ? T.line : "transparent"}`,
         cursor: onClick ? "pointer" : "default",
       }}
     >
-      {isLogged && !deleteMode ? (
+      {isLogged ? (
         <button onClick={(e) => { e.stopPropagation(); onToggleWarmup(); }} aria-label={today.isWarmup ? "Unmark as warmup" : "Mark as warmup"} style={badgeStyle}>{label}</button>
       ) : (
         <div style={badgeStyle}>{label}</div>
       )}
 
       <div style={{ minWidth: 0, overflow: "hidden" }}>
-        {last ? (
+        {last && (
           <>
-            <div style={{ fontFamily: "'Saira Condensed', sans-serif", fontSize: isNext ? 17 : 14.5, fontWeight: isNext ? 700 : 500, color: isNext ? T.text : T.dim, whiteSpace: "nowrap", lineHeight: 1.1 }}>
+            <div style={{ fontFamily: "'Saira Condensed', sans-serif", fontSize: isNext ? grow(17, 23) : grow(15, 20), fontWeight: isNext ? 700 : 500, color: isNext ? T.text : T.dim, whiteSpace: "nowrap", lineHeight: 1.1 }}>
               {last.weight} × {last.reps}
             </div>
-            <div style={{ fontSize: 10.5, color: T.dim, whiteSpace: "nowrap", opacity: isNext ? 1 : 0.8 }}>RIR {last.rir ?? "?"}</div>
+            <div style={{ fontSize: grow(10.5, 13), color: T.dim, whiteSpace: "nowrap", lineHeight: 1.35 }}>RIR {last.rir ?? "?"}</div>
           </>
-        ) : (
-          <div style={{ fontSize: 12, color: T.dim, opacity: 0.6 }}>—</div>
         )}
       </div>
 
@@ -491,29 +556,37 @@ function PairedSetRow({ state, label, last, today, unit, deleteMode, selected, o
       <div style={{ minWidth: 0, overflow: "hidden" }}>
         {isLogged ? (
           <>
-            <div style={{ fontFamily: "'Saira Condensed', sans-serif", fontSize: 19, fontWeight: 700, color: T.text, whiteSpace: "nowrap", lineHeight: 1.05 }}>
-              {today.weight} {unit} × {today.reps}
-            </div>
-            <div style={{ fontSize: 10.5, color: T.dim, whiteSpace: "nowrap" }}>RIR {today.rir} · e1RM {Math.round(e1RM(today.weight, today.reps, today.rir))}</div>
+            <div style={{ fontFamily: "'Saira Condensed', sans-serif", fontSize: todayText.length > 12 ? grow(18, 22) : grow(19, 26), fontWeight: 700, color: T.text, whiteSpace: "nowrap", lineHeight: 1.05 }}>{todayText}</div>
+            <div style={{ fontSize: grow(10.5, 13), color: T.dim, whiteSpace: "nowrap", lineHeight: 1.35 }}>RIR {today.rir ?? "?"} · e1RM {Math.round(e1RM(today.weight, today.reps, today.rir))}</div>
           </>
         ) : isNext ? (
-          <div style={{ fontSize: 13, fontWeight: 600, color: T.accent, whiteSpace: "nowrap" }}>Tap to log</div>
+          <div style={{ fontSize: grow(13, 15.5), fontWeight: 600, color: T.accent, whiteSpace: "nowrap" }}>Tap to log</div>
         ) : null}
       </div>
-
-      {deleteMode && isLogged && (
-        <div
-          onClick={(e) => { e.stopPropagation(); onToggleSelect(); }}
-          style={{ width: 20, height: 20, borderRadius: 6, border: `2px solid ${selected ? T.accent : T.line}`, background: selected ? T.accent : "none", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
-        >
-          {selected && <IconCheck size={12} style={{ color: T.bg }} />}
-        </div>
-      )}
     </div>
   );
 }
 
-
+// One line of text that never wraps or trails off in dots: shows the first
+// of `options` that fits the space it has, ending with a short label that
+// always does.
+function FirstThatFits({ options, style }) {
+  const ref = useRef(null);
+  const [i, setI] = useState(0);
+  const key = options.join("\u0000");
+  useEffect(() => {
+    const again = () => setI(0);
+    again();
+    window.addEventListener("resize", again);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(again).catch(() => {});
+    return () => window.removeEventListener("resize", again);
+  }, [key]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && i < options.length - 1 && el.scrollWidth > el.clientWidth + 0.5) setI(i + 1);
+  });
+  return <span ref={ref} style={{ minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", ...style }}>{options[Math.min(i, options.length - 1)]}</span>;
+}
 
 // Press-and-hold confirm for destructive actions (Discard workout). A
 // fill bar runs for `duration` ms while held; releasing, sliding off, or
@@ -677,10 +750,11 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   const [expandedSetsFor, setExpandedSetsFor] = useState(null); // exercise index whose logged sets are expanded for delete, in Edit Workout
   const [dragIndex, setDragIndex] = useState(null);
   const [dragOverIndex, setDragOverIndex] = useState(null);
-  const [editingNote, setEditingNote] = useState(false);
-  const [noteDraft, setNoteDraft] = useState("");
-  const [showSetup, setShowSetup] = useState(false);
-  const [showMachineSetup, setShowMachineSetup] = useState(false);
+  const [showMachineSetup, setShowMachineSetup] = useState(false); // the combined "Setup and notes" panel
+  const [showBackOff, setShowBackOff] = useState(false); // "Back off this exercise" sheet
+  const [undoDelete, setUndoDelete] = useState(null); // { dbId, setIdx, before, label } for a few seconds after deleting a set
+  const [listH, setListH] = useState(0); // height of the set list, so scrolling follows any change in it
+  const [rowH, setRowH] = useState(60); // set row height, measured so ROWS_ON_SCREEN fill the list exactly
   const [knownMachineNames, setKnownMachineNames] = useState([]); // every machine name this user has ever used, any exercise -- for "previously used" suggestions
   const [addingMachine, setAddingMachine] = useState(false);
   const [newMachineName, setNewMachineName] = useState("");
@@ -746,9 +820,6 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   const [prResults, setPrResults] = useState({ weight: [], reps: [], volume: [] });
   const [expandedPR, setExpandedPR] = useState(null);
   const [summaryOpenEx, setSummaryOpenEx] = useState(() => new Set()); // summary: which exercise cards show their sets
-  const [deleteMode, setDeleteMode] = useState(false); // set-list select-to-delete mode, per exercise (reset on goTo)
-  const [selectedForDelete, setSelectedForDelete] = useState(new Set()); // set indices checked while deleteMode is on
-  const [nextExPopupDismissed, setNextExPopupDismissed] = useState(false); // hides the "planned sets complete" popup once dismissed, until goTo changes exercise again
   // Local mirrors of the two prefs the Workout Menu's quick-setting tiles
   // expose, so tapping one repaints immediately (the rest of the app
   // reads getPrefs().units etc fresh each render off of whatever state
@@ -758,11 +829,9 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   const trainingPrefsIdeologyRef = useRef(null); // default focus when the shortcut opened, to tell whether it changed
   const [showMenuHeatmap, setShowMenuHeatmap] = useState(false); // workout menu's muscle map expanded from its thumbnail
   const [menuHeatmapMode, setMenuHeatmapMode] = useState("done"); // "done" (logged so far) | "plan" (if every planned set is done)
-  const [confirmDeleteSets, setConfirmDeleteSets] = useState(false); // true once "Delete (n)" is tapped, awaiting the actual confirm
   const pendingCustomPick = useRef(null);
   const rowRefs = useRef([]);
   const dragOverRef = useRef(null);
-  const noteAnchorRef = useRef(null);
   const weightRef = useRef(null);
   const repsRef = useRef(null);
   // onFocus-only select() looks right but doesn't survive a tap/click:
@@ -785,6 +854,10 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   const touch = useRef(null);
   const startTime = useRef(Date.now());
   const todayRowsRef = useRef(null);
+  const undoTimerRef = useRef(null);
+  const workoutRef = useRef([]);
+  const exDoneRef = useRef(false); // planned sets finished on this exercise
+  workoutRef.current = workout;
   const scrollSyncingRef = useRef(false);
 
   const restCompletedForRef = useRef(null);
@@ -866,16 +939,14 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
       view, exIdx, showCalc, showMenu,
       wizardOpen, editIndex, weight, reps, rir,
       pickerFor, pickerSearch, showPickerFilters, muscleFilter, equipFilter, performedFilter, sourceFilter,
-      showSetup, showMachineSetup, showIdeology, showTargetInfo,
-      editingNote, noteDraft,
+      showMachineSetup, showIdeology, showTargetInfo,
       restEndsAt, drafts,
     });
   }, [
     workoutId, booting, view, exIdx, showCalc, showMenu,
     wizardOpen, editIndex, weight, reps, rir,
     pickerFor, pickerSearch, showPickerFilters, muscleFilter, equipFilter, performedFilter, sourceFilter,
-    showSetup, showMachineSetup, showIdeology, showTargetInfo,
-    editingNote, noteDraft,
+    showMachineSetup, showIdeology, showTargetInfo,
     restEndsAt, drafts,
   ]);
 
@@ -891,8 +962,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
         view, exIdx, showCalc, showMenu,
         wizardOpen, editIndex, weight, reps, rir,
         pickerFor, pickerSearch, showPickerFilters, muscleFilter, equipFilter, performedFilter, sourceFilter,
-        showSetup, showMachineSetup, showIdeology, showTargetInfo,
-        editingNote, noteDraft,
+        showMachineSetup, showIdeology, showTargetInfo,
         restEndsAt, drafts,
       });
     };
@@ -913,8 +983,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
     workoutId, booting, view, exIdx, showCalc, showMenu,
     wizardOpen, editIndex, weight, reps, rir,
     pickerFor, pickerSearch, showPickerFilters, muscleFilter, equipFilter, performedFilter, sourceFilter,
-    showSetup, showMachineSetup, showIdeology, showTargetInfo,
-    editingNote, noteDraft,
+    showMachineSetup, showIdeology, showTargetInfo,
     restEndsAt, drafts,
   ]);
 
@@ -1013,11 +1082,9 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
               setPerformedFilter(saved.performedFilter || "all");
               setSourceFilter(saved.sourceFilter || "all");
             }
-            if (saved.showSetup) setShowSetup(true);
             if (saved.showMachineSetup) setShowMachineSetup(true);
             if (saved.showIdeology) setShowIdeology(true);
             if (saved.showTargetInfo) setShowTargetInfo(true);
-            if (saved.editingNote) { setEditingNote(true); setNoteDraft(saved.noteDraft || ""); }
             if (saved.restEndsAt && saved.restEndsAt > Date.now()) { restTotalRef.current = saved.restEndsAt - Date.now(); setRestEndsAt(saved.restEndsAt); }
           }
         } else {
@@ -1044,6 +1111,32 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
 
 
 
+  // Sizes the set rows so ROWS_ON_SCREEN of them fill the list exactly on
+  // this phone. Skipped while a header panel is open: that squeezes the
+  // list for a moment and the rows shouldn't shrink and grow with it.
+  const headerPanelOpen = showTargetInfo || showIdeology || showMachineSetup;
+  useLayoutEffect(() => {
+    const el = todayRowsRef.current;
+    if (!el || headerPanelOpen) return;
+    const measure = () => {
+      const h = el.clientHeight;
+      if (h <= 0) return;
+      setListH(h);
+      setRowH(Math.max(ROW_MIN, Math.min(ROW_MAX, Math.floor((h - ROW_GAP * (ROWS_ON_SCREEN - 1)) / ROWS_ON_SCREEN))));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [exIdx, view, booting, wizardOpen, headerPanelOpen, workout.length]);
+  // Keeps the row you're about to log in view once there are more than fit.
+  const setsHere = (allSets[exIdx] || []).length;
+  useEffect(() => {
+    const el = todayRowsRef.current;
+    if (!el || wizardOpen || setsHere < ROWS_ON_SCREEN || exDoneRef.current) return;
+    el.scrollTop = (setsHere + 1) * (rowH + ROW_GAP) - ROW_GAP - el.clientHeight;
+  }, [setsHere, wizardOpen, exIdx, rowH, listH]);
+
   // Back gesture inside the workout (v1.14.3): closes the top-most layer
   // in the same order the UI stacks them -- keypad, Training
   // preferences, jump list, menu, set entry, then sub-screens (Edit
@@ -1051,9 +1144,10 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   // over and goes Home. Summary and check-in aren't layers: back there
   // goes Home, the workout is already saved.
   const subView = view === "manage" || view === "templates" || view === "generator";
-  const backDepth = (exactEntryField ? 1 : 0) + (showTrainingPrefs ? 1 : 0) + (showJump ? 1 : 0) + (showMenu ? 1 : 0) + (wizardOpen ? 1 : 0) + (subView ? 1 : 0);
+  const backDepth = (exactEntryField ? 1 : 0) + (showBackOff ? 1 : 0) + (showTrainingPrefs ? 1 : 0) + (showJump ? 1 : 0) + (showMenu ? 1 : 0) + (wizardOpen ? 1 : 0) + (subView ? 1 : 0);
   useBackLayer(backDepth, () => {
     if (exactEntryField) { setExactEntryField(null); return; }
+    if (showBackOff) { setShowBackOff(false); return; }
     if (showTrainingPrefs) { setShowTrainingPrefs(false); return; }
     if (showJump) { setShowJump(false); return; }
     if (showMenu) { setShowMenu(false); setFinishConfirm(false); setCancelConfirm(false); setShowMenuHeatmap(false); return; }
@@ -1216,7 +1310,8 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupSessionId, isGroupHost, groupLive, groupPlanReady, booting, workoutId, library, group.session?.host_exercises]);
   const lastWeek = ex ? ex.lastWeek : [];
-  const planned = ex ? ex.planned : 0;
+  const planned = plannedOf(ex);
+  const backedOff = currentDeload(ex);
   const effIdeology = ex && ex.ideology ? ex.ideology : globalIdeology;
   const ideo = IDEOLOGIES[effIdeology];
   const barWeight = barMode === "custom" ? parseFloat(customBar) || 0 : barMode;
@@ -1229,7 +1324,8 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   const lastLogged = sets[sets.length - 1];
   const stackSum = loaded.reduce((a, b) => a + b, 0);
   const exDone = ex ? sets.filter((s) => !s.isWarmup).length >= planned : false;
-  const workoutDone = workout.length > 0 && allSets.every((s, i) => s.filter((x) => !x.isWarmup).length >= workout[i].planned);
+  exDoneRef.current = exDone;
+  const workoutDone = workout.length > 0 && allSets.every((s, i) => s.filter((x) => !x.isWarmup).length >= plannedOf(workout[i]));
   // Single source of truth for "the next set to be logged is a warmup"
   // -- same rule logSet uses to flag isWarmup (sets.length < plannedWarmup),
   // computed once here so the Target header display and openWizard's
@@ -1380,9 +1476,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
     stashDraft();
     setExIdx(i);
     setWizardOpen(false); setShowCalc(false); setEditIndex(null); setLoaded([]);
-    setEditingNote(false); setShowSetup(false); setShowIdeology(false); setShowTargetInfo(false);
-    setDeleteMode(false); setSelectedForDelete(new Set()); setConfirmDeleteSets(false);
-    setNextExPopupDismissed(false);
+    setShowMachineSetup(false); setShowIdeology(false); setShowTargetInfo(false); setShowBackOff(false);
     if (todayRowsRef.current) todayRowsRef.current.scrollTop = 0;
   }
 
@@ -1756,26 +1850,35 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   }
 
   function deleteLoggedSet(i, setIdx) {
+    const w = workout[i];
+    const before = allSets[i] || [];
+    const label = setLabels(before)[setIdx];
     setAllSets(allSets.map((arr, k) => (k === i ? arr.filter((_, j) => j !== setIdx) : arr)));
-    dropQueuedSet(workout[i].dbId, setIdx + 1);
-    deleteSet(workout[i].dbId, setIdx + 1).catch((err) => note(`Couldn't remove set: ${err.message}`));
+    // Unsaved edits are keyed by set position, which just shifted.
+    setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([key]) => !key.startsWith(`${w.dbId}#`))));
+    dropQueuedSet(w.dbId, setIdx + 1);
+    shiftQueuedSets(w.dbId, setIdx + 1);
+    const done = deleteSet(w.dbId, setIdx + 1).catch((err) => note(`Couldn't remove set: ${err.message}`));
+    clearTimeout(undoTimerRef.current);
+    setUndoDelete({ dbId: w.dbId, setIdx, before, label, done });
+    undoTimerRef.current = setTimeout(() => setUndoDelete(null), 6000);
   }
-  // Batch version backing the set-list "select sets, then delete" flow.
-  // Removes all selected indices from local state in one update, then
-  // deletes them remotely one at a time, highest set number first --
-  // deleteSet renumbers every set after the one it removes, so working
-  // top-down means each subsequent call's target set number is still
-  // correct instead of having shifted out from under it mid-batch.
-  async function deleteLoggedSets(i, setIdxs) {
-    const ordered = [...setIdxs].sort((a, b) => b - a);
-    setAllSets(allSets.map((arr, k) => (k === i ? arr.filter((_, j) => !setIdxs.has(j)) : arr)));
-    for (const setIdx of ordered) {
-      try {
-        await deleteSet(workout[i].dbId, setIdx + 1);
-      } catch (err) {
-        note(`Couldn't remove set ${setIdx + 1}: ${err.message}`);
-      }
-    }
+  // Puts the deleted set back where it was. Every slot from there down is
+  // rewritten through the outbox, which upserts by position, so this also
+  // works offline.
+  async function undoDeleteSet() {
+    if (!undoDelete) return;
+    const { dbId, setIdx, before, done } = undoDelete;
+    clearTimeout(undoTimerRef.current);
+    setUndoDelete(null);
+    const i = workout.findIndex((w) => w.dbId === dbId);
+    if (i === -1) return;
+    const now = allSets[i] || [];
+    const restored = [...now.slice(0, setIdx), before[setIdx], ...now.slice(setIdx)];
+    setAllSets(allSets.map((arr, k) => (k === i ? restored : arr)));
+    await done;
+    restored.slice(setIdx).forEach((x, j) => queueSetWrite({ weId: dbId, setNumber: setIdx + j + 1, weight: toCanonical(x.weight, unit), reps: x.reps, rir: x.rir, isWarmup: !!x.isWarmup }));
+    flushPendingSets().catch(() => {});
   }
   // Clears every exercise's custom rest-time override so they all follow
   // the shared default going forward — used by the confirm-gated "Apply
@@ -1810,25 +1913,60 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
     saveExerciseDefaults(user.id, w.id, w.setup, w.notes, undefined, stored).catch((err) => note(`Couldn't save warmup rest timer: ${err.message}`));
   }
 
-  function saveNote() {
-    const trimmed = noteDraft.trim();
-    setWorkout(workout.map((w, k) => (k === exIdx ? { ...w, notes: trimmed } : w)));
-    setEditingNote(false);
-    saveExerciseDefaults(user.id, ex.id, ex.setup, trimmed).catch((err) => note(`Couldn't save note: ${err.message}`));
+  // One notes box per exercise. Typing updates the screen at once and saves
+  // shortly after the last keystroke; closing the panel or switching
+  // exercise saves right away.
+  const noteTimerRef = useRef(null);
+  const notePendingRef = useRef(null);
+  function flushNote() {
+    clearTimeout(noteTimerRef.current);
+    const id = notePendingRef.current;
+    notePendingRef.current = null;
+    const w = id && workoutRef.current.find((x) => x.id === id);
+    if (w) saveExerciseDefaults(user.id, w.id, w.setup, w.notes.trim()).catch((err) => note(`Couldn't save note: ${err.message}`));
   }
-  function deleteNote() {
-    setWorkout(workout.map((w, k) => (k === exIdx ? { ...w, notes: "" } : w)));
-    setEditingNote(false);
-    saveExerciseDefaults(user.id, ex.id, ex.setup, "").catch((err) => note(`Couldn't clear note: ${err.message}`));
+  function updateNotes(val) {
+    setWorkout(workout.map((w, k) => (k === exIdx ? { ...w, notes: val } : w)));
+    notePendingRef.current = ex.id;
+    clearTimeout(noteTimerRef.current);
+    noteTimerRef.current = setTimeout(flushNote, 700);
+  }
+  useEffect(() => { if (!showMachineSetup) flushNote(); }, [showMachineSetup, exIdx]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => flushNote(), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // "Back off this exercise" (lib/deload.js).
+  function saveDeload(next, msg) {
+    setWorkout(workout.map((w) => (w.id === ex.id ? { ...w, deload: next } : w)));
+    if (msg) note(msg, "progress", 5000);
+    saveExerciseDeload(user.id, ex.id, next).catch(() => note("Couldn't save that you're backing off. It will reset if you close the app."));
+  }
+  // What a back-off steps down from: this exercise's normal first-set
+  // target, ignoring whatever today's sets have done to it.
+  function backOffBasis() {
+    const range = rangeForSet(ex.repScheme, 0, ideo);
+    const normal = targetFor(ex, range, unit, [], getPrefs().targetCalcMethod, 0);
+    const workingToday = sets.filter((x) => !x.isWarmup && x.weight > 0 && x.reps > 0);
+    const lastWorking = lastWeek.filter((x) => !x.isWarmup && x.weight > 0 && x.reps > 0);
+    const best = (list) => list.reduce((b, x) => (!b || e1RM(x.weight, x.reps, x.rir) > e1RM(b.weight, b.reps, b.rir) ? x : b), null);
+    const today = workingToday[workingToday.length - 1] || null;
+    return {
+      target: normal, range, step: normal.step,
+      current: today || best(lastWorking),
+      evidenceAt: today ? new Date().toISOString() : lastWeek[0]?.completedAt || null,
+    };
+  }
+  function confirmBackOff(reason, painWeight) {
+    const next = startDeload({ ...backOffBasis(), reason, painWeight, prev: ex.deload, toLb: (w) => toCanonical(w, unit) });
+    setShowBackOff(false); setShowTargetInfo(false);
+    saveDeload(next); // the banner under the target says the rest
+  }
+  function endBackOff() {
+    saveDeload(endDeload(ex.deload), backedOff.reason === "pain" ? "Back to normal. The weight builds up from here." : "Back to your normal target.");
   }
   function updateSetup(field, val) {
     const nextSetup = { ...ex.setup, [field]: val };
     setWorkout(workout.map((w, k) => (k === exIdx ? { ...w, setup: nextSetup } : w)));
     saveExerciseDefaults(user.id, ex.id, nextSetup, ex.notes).catch((err) => note(`Couldn't save setup: ${err.message}`));
-  }
-  function clearSetup() {
-    setWorkout(workout.map((w, k) => (k === exIdx ? { ...w, setup: {} } : w)));
-    saveExerciseDefaults(user.id, ex.id, {}, ex.notes).catch((err) => note(`Couldn't clear setup: ${err.message}`));
   }
 
   // Machine variants: a single exercise (e.g. "Chest Press") can exist on
@@ -1927,13 +2065,14 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
           inputMode={isText ? "text" : "decimal"}
           value={val}
           onChange={(e) => updateMachineField(field, isText ? e.target.value : e.target.value.replace(/[^0-9.]/g, ""))}
-          placeholder="—"
-          style={{ width: 90, background: T.surface, border: `1px solid ${T.line}`, borderRadius: 8, color: T.text, fontSize: 13, padding: "5px 8px", outline: "none", textAlign: "center", boxSizing: "border-box" }}
+          placeholder="–"
+          aria-label={field}
+          style={{ width: 60, height: 34, background: T.surface, border: `1px solid ${T.line}`, borderRadius: BTN_RADIUS, color: T.text, fontSize: 14, padding: "0 4px", outline: "none", textAlign: "center", boxSizing: "border-box" }}
         />
         <button
           onClick={() => updateMachineField(`${field}__text`, isText ? "" : "1")}
           title={isText ? "Switch to numeric" : "Switch to text, e.g. \"top notch\""}
-          style={{ width: 24, height: 24, border: `1px solid ${T.line}`, background: isText ? "rgba(196,163,90,0.12)" : "none", color: isText ? T.text : T.dim, fontSize: 11, fontWeight: 700, padding: 0, flexShrink: 0, ...BTN_TEXT, borderRadius: BTN_RADIUS }}
+          style={{ width: 28, height: 34, border: `1px solid ${T.line}`, background: isText ? "rgba(196,163,90,0.12)" : "none", color: isText ? T.text : T.dim, fontSize: 11, fontWeight: 700, padding: 0, flexShrink: 0, ...BTN_TEXT, borderRadius: BTN_RADIUS }}
         >{isText ? "Abc" : "#"}</button>
       </>
     );
@@ -2068,18 +2207,8 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
       setShowCalc(mem && mem.open != null ? mem.open : getPrefs().weightEntryMode === "plate");
     });
     weightRef.current && weightRef.current.focus();
-    noteAnchorRef.current && noteAnchorRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
   }
   function fillFrom(s) { setWeight(String(s.weight)); setReps(String(s.reps)); setRir(s.rir); }
-  function copyAll() {
-    if (lastWeek.length === 0) return note("No last session on record for this exercise.");
-    const remaining = lastWeek.slice(sets.length);
-    if (remaining.length === 0) return note("All of last session's sets are already logged.");
-    const nextSets = [...sets, ...remaining.map((s) => ({ ...s }))];
-    setAllSets(allSets.map((arr, i) => (i === exIdx ? nextSets : arr)));
-    note(`Copied ${remaining.length} set${remaining.length > 1 ? "s" : ""} from last session. Tap Edit on any set to adjust.`);
-  }
-
   function addPlate(lb) { const next = [...loaded, lb]; setLoaded(next); setWeight(String(barWeight + 2 * next.reduce((a, b) => a + b, 0))); }
   function removePlate(i) { const next = loaded.filter((_, idx) => idx !== i); setLoaded(next); setWeight(String(barWeight + 2 * next.reduce((a, b) => a + b, 0))); }
   function clearPlates() { setLoaded([]); setWeight(String(barWeight)); }
@@ -2126,7 +2255,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
       setAllSets(allSets.map((arr, i) => (i === exIdx ? arr.map((s, j) => (j === editIndex ? { ...s, ...entry } : s)) : arr)));
       setDrafts((d) => { const { [draftKey(editIndex)]: _drop, ...rest } = d; return rest; });
       setWizardOpen(false); setShowCalc(false); setEditIndex(null);
-      note(`Set ${editIndex + 1} updated.`, "e1rm", 3000);
+      note(`Set ${setLabels(sets)[editIndex] || editIndex + 1} updated.`, "e1rm", 3000);
       const editedWarmup = !!(sets[editIndex] && sets[editIndex].isWarmup);
       const editedSetNumber = editIndex + 1;
       updateSet(ex.dbId, editedSetNumber, toCanonical(w, unit), r, rir).catch(() => {
@@ -2159,7 +2288,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
       restNoticeRef.current = { title: `Rest's up: set ${nextSetNum} is ready`, body: `Next: ${ex.short || ex.name}, set ${nextSetNum}` };
       setRestEndsAt(Date.now() + restMs);
     }
-    if (nextSets.length === planned && lastWeek.length >= planned && r >= lastWeek[planned - 1].reps + 2) {
+    if (!backedOff && nextSets.length === planned && lastWeek.length >= planned && r >= lastWeek[planned - 1].reps + 2) {
       note(`Final set beat last session by ${r - lastWeek[planned - 1].reps} reps. Do it again next workout and the target moves up.`, "progress", 5000);
     }
     // A failed write goes to the durable outbox instead of being dropped
@@ -2203,7 +2332,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   // in the total.
   const planVolumeEntries = workout.map((w, i) => {
     const logged = (allSets[i] || []).filter((x) => !x.isWarmup);
-    const pad = Math.max(0, (w.planned || 0) - logged.length);
+    const pad = Math.max(0, (plannedOf(w) || 0) - logged.length);
     return { muscle: w.muscle, primaryMuscles: w.rawPrimaryMuscles, secondaryMuscles: w.rawSecondaryMuscles, sets: [...logged, ...Array.from({ length: pad }, () => ({ isWarmup: false, planned: true }))] };
   });
   const { primary: planPrimary, secondary: planSecondary, fullBodySets: planFullBodySets } = computeMuscleSetCounts(planVolumeEntries, muscleNameMode);
@@ -2381,7 +2510,6 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   const inputStyle = { width: "100%", background: T.surface2, border: `1px solid ${T.line}`, borderRadius: 10, color: T.text, fontFamily: "'Chakra Petch', sans-serif", fontSize: 34, fontWeight: 600, textAlign: "center", padding: "6px 8px", outline: "none", boxSizing: "border-box" };
   const smallBtn = { background: "none", border: `1px solid ${T.line}`, color: T.dim, borderRadius: BTN_RADIUS, padding: "4px 10px", fontSize: 12, whiteSpace: "nowrap", ...BTN_TEXT };
   const arrowBtn = (disabled) => ({ width: 34, height: 34, borderRadius: BTN_RADIUS, border: `1px solid ${T.line}`, background: T.surface, color: disabled ? tc("#3B4049") : T.dim, fontSize: 16, flexShrink: 0, cursor: disabled ? "default" : "pointer" });
-  const fontImport = `@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Saira+Condensed:wght@500;600;700&family=Saira:wght@400;500;600;700&display=swap');`;
   const frame = { width: "100%", maxWidth: 400, background: T.bg, height: "100%", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden" };
   const outer = { height: "100dvh", background: "#0A0B0D", display: "flex", justifyContent: "center", overflow: "hidden" };
 
@@ -2397,7 +2525,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   // are populated. Shown while the boot effect is fetching from Supabase.
   if (bootError) {
     return (
-      <div style={{ minHeight: "100vh", background: T.bg, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <div style={{ minHeight: "100dvh", background: T.bg, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
         <div style={{ maxWidth: 320, textAlign: "center" }}>
           <div style={{ color: T.accent, fontWeight: 700, marginBottom: 8 }}>Couldn't load your workout</div>
           <div style={{ color: T.dim, fontSize: 13 }}>{bootError}</div>
@@ -2422,7 +2550,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
     const optionFor = (key) => muscleOptions.find((o) => o.key === key) || optionForKey(key, muscleNameMode);
     return (
       <div style={outer}>
-        <style>{`${fontImport} button { cursor: pointer; } input:focus { border-color: ${T.accent} !important; }`}</style>
+        <style>{`button { cursor: pointer; } input:focus { border-color: ${T.accent} !important; }`}</style>
         <div style={frame}>
           <div style={{ padding: "18px 16px 12px", borderBottom: `1px solid ${T.line}`, display: "grid", gridTemplateColumns: "auto 1fr auto", alignItems: "center", gap: 8 }}>
             <button onClick={() => setView("workout")} aria-label="Back" style={smallBtn}>‹</button>
@@ -2557,7 +2685,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
     const list = filteredLibrary(inWorkout);
     return (
       <div style={outer}>
-        <style>{`${fontImport} button { cursor: pointer; } input:focus { border-color: ${T.accent} !important; }`}</style>
+        <style>{`button { cursor: pointer; } input:focus { border-color: ${T.accent} !important; }`}</style>
         <div style={frame}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "14px 12px 10px", borderBottom: `1px solid ${T.line}` }}>
             <button onClick={handleManageBack} aria-label="Back" style={{ width: 44, height: 44, borderRadius: 10, background: "transparent", border: "none", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><IconChevronLeft size={22} /></button>
@@ -2784,7 +2912,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
 
     return (
       <div style={outer}>
-        <style>{`${fontImport} button { cursor: pointer; }`}</style>
+        <style>{`button { cursor: pointer; }`}</style>
         <div style={frame}>
           <div style={{ padding: "22px 16px 6px" }}>
             <div style={{ color: T.dim, fontSize: 13 }}>{dateStr}</div>
@@ -2878,7 +3006,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                     <div style={{ fontSize: 12.5, color: T.dim, marginTop: 3, display: "flex", justifyContent: "space-between", gap: 8 }}>
                       <span>
                         e1RM {Math.round(bestToday)} {unit}
-                        {hasHistory ? <span style={{ color: deltaColor }}> · {delta > 0 ? "+" : ""}{Math.round(delta)} vs last</span> : <span> · first session</span>}
+                        {currentDeload(w) && currentDeload(w).reason !== "heavy" ? <span style={{ color: tc("#82AD93") }}> · backing off</span> : hasHistory ? <span style={{ color: deltaColor }}> · {delta > 0 ? "+" : ""}{Math.round(delta)} vs last</span> : <span> · first session</span>}
                       </span>
                       <span style={{ whiteSpace: "nowrap" }}>{exSets.length} set{exSets.length === 1 ? "" : "s"} {open ? "▴" : "▾"}</span>
                     </div>
@@ -2889,7 +3017,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     {exSets.map((s, j) => (
                       <div key={j} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.text }}>
-                        <span style={{ color: s.isWarmup ? tc("#D9894A") : T.dim }}>{s.isWarmup ? setLabels(exSets)[j] : `Set ${setLabels(exSets)[j]}${j >= w.planned ? " (extra)" : ""}`}</span>
+                        <span style={{ color: s.isWarmup ? tc("#D9894A") : T.dim }}>{s.isWarmup ? setLabels(exSets)[j] : `Set ${setLabels(exSets)[j]}${j >= plannedOf(w) ? " (extra)" : ""}`}</span>
                         <span style={{ fontFamily: "'Saira Condensed', sans-serif", fontWeight: 600 }}>{s.weight} {unit} x {s.reps} <span style={{ color: T.dim, fontWeight: 400 }}>@ RIR {s.rir}</span></span>
                       </div>
                     ))}
@@ -2992,7 +3120,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
     const ciRow = { width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, minHeight: 50, padding: "0 2px", background: "none", border: "none", borderBottom: `1px solid ${T.line}`, color: T.text, fontSize: 14.5, textAlign: "left" };
     return (
       <div style={outer}>
-        <style>{`${fontImport} button { cursor: pointer; } input:focus, textarea:focus { border-color: ${T.accent} !important; }`}</style>
+        <style>{`button { cursor: pointer; } input:focus, textarea:focus { border-color: ${T.accent} !important; }`}</style>
         <div style={frame}>
           <div style={{ flex: 1, padding: "24px 16px 16px", overflowY: "auto" }}>
             <div style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 32, fontWeight: 700, color: T.text, lineHeight: 1 }}>Nice work</div>
@@ -3109,7 +3237,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   if (view === "templates") {
     return (
       <div style={outer}>
-        <style>{`${fontImport} button { cursor: pointer; }`}</style>
+        <style>{`button { cursor: pointer; }`}</style>
         <div style={frame}>
           <div style={{ padding: "18px 16px 12px", borderBottom: `1px solid ${T.line}`, display: "grid", gridTemplateColumns: "auto 1fr auto", alignItems: "center", gap: 8 }}>
             <button onClick={() => setView("workout")} aria-label="Back" style={smallBtn}>‹</button>
@@ -3144,7 +3272,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   if (workout.length === 0) {
     return (
       <div style={outer}>
-        <style>{`${fontImport} button { cursor: pointer; }`}</style>
+        <style>{`button { cursor: pointer; }`}</style>
         <div style={frame}>
           <div style={{ padding: "16px 16px 0" }}>
             <button onClick={() => { discardWorkout(user.id, workoutId).catch(() => {}); clearSessionState(workoutId); onFinished(); }} aria-label="Back to home" style={smallBtn}>‹</button>
@@ -3167,9 +3295,20 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   }
 
   // ---------- Workout view ----------
-  const setupSummary = ex.setupFields.filter((f) => ex.setup[f]).map((f) => `${f}: ${ex.setup[f]}`).join(" · ");
   const machineFields = ["Seat height", "Bar height", "Cable height", "Arm setting"];
-  const machineSetupSummary = machineFields.filter((f) => machineFieldValue(f)).map((f) => `${f}: ${machineFieldValue(f)}`).join(" · ") || (machineFieldValue("_machineNotes") ? "Notes saved" : "");
+  const extraSetupFields = ex.setupFields.filter((f) => !machineFields.includes(f));
+  const machineSetupSummary = [
+    ...machineFields.filter((f) => machineFieldValue(f)).map((f) => `${f.split(" ")[0]} ${machineFieldValue(f)}`),
+    ...extraSetupFields.filter((f) => ex.setup[f]).map((f) => `${f} ${ex.setup[f]}`),
+  ].join(" · ");
+  // What the one-line "Setup and notes" row says: everything if it fits,
+  // else the note, else the machine, else that something is saved.
+  const noteLine = (ex.notes || "").trim().replace(/\s*\n\s*/g, " · ");
+  const machineLine = [activeMachine, machineSetupSummary].filter(Boolean).join(" · ");
+  const setupSaved = !!(noteLine || machineLine);
+  const setupLine = showMachineSetup || !setupSaved
+    ? ["Setup and notes"]
+    : [...new Set([[machineLine, noteLine].filter(Boolean).join(" · "), noteLine, machineLine && noteLine ? `${machineLine} · note saved` : "", machineLine].filter(Boolean)), "Setup and notes saved"];
   function clearMachineSetup() {
     if (activeMachine) {
       const machines = { ...(ex.setup["_machines"] || {}) };
@@ -3180,7 +3319,8 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
       return;
     }
     const nextSetup = { ...ex.setup };
-    delete nextSetup["Seat height"]; delete nextSetup["Bar height"]; delete nextSetup["Cable height"]; delete nextSetup["Arm setting"]; delete nextSetup["_machineNotes"];
+    delete nextSetup["Seat height"]; delete nextSetup["Bar height"]; delete nextSetup["Cable height"]; delete nextSetup["Arm setting"];
+    machineFields.forEach((f) => delete nextSetup[`${f}__text`]);
     setWorkout(workout.map((w, k) => (k === exIdx ? { ...w, setup: nextSetup } : w)));
     saveExerciseDefaults(user.id, ex.id, nextSetup, ex.notes).catch((err) => note(`Couldn't clear setup: ${err.message}`));
   }
@@ -3188,7 +3328,6 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   return (
     <div style={outer}>
       <style>{`
-        ${fontImport}
         input:focus, textarea:focus { border-color: ${T.accent} !important; }
         button { cursor: pointer; }
         @keyframes slideIn { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
@@ -3204,7 +3343,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
           // accent edge. Names wrap in full here, never truncated.
           <div style={{ position: "absolute", inset: 0, zIndex: 10, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
             <div onClick={() => setShowJump(false)} style={{ position: "absolute", inset: 0, background: "rgba(10,11,13,0.6)", animation: "fadeIn 0.18s ease" }} />
-            <div style={{ position: "relative", maxHeight: "80%", overflowY: "auto", background: T.surface, borderTop: `1px solid ${T.line}`, borderRadius: "18px 18px 0 0", padding: "6px 16px 18px", animation: "sheetUp 0.22s ease" }}>
+            <div style={{ position: "relative", maxHeight: "80%", overflowY: "auto", background: T.surface, borderTop: `1px solid ${T.line}`, borderRadius: "18px 18px 0 0", padding: "6px 16px calc(18px + env(safe-area-inset-bottom, 0px))", animation: "sheetUp 0.22s ease" }}>
               <button onClick={() => setShowJump(false)} aria-label="Close" style={{ display: "block", width: 64, height: 26, margin: "0 auto 2px", background: "none", border: "none", padding: 0 }}>
                 <span style={{ display: "block", width: 36, height: 4, borderRadius: 4, background: T.line, margin: "0 auto" }} />
               </button>
@@ -3214,7 +3353,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
               </div>
               {workout.map((w, i) => {
                 const doneCount = allSets[i].filter((x) => !x.isWarmup).length;
-                const done = w.planned > 0 && doneCount >= w.planned;
+                const done = plannedOf(w) > 0 && doneCount >= plannedOf(w);
                 const current = i === exIdx;
                 const inSuperset = w.supersetGroup != null;
                 const prevSame = inSuperset && i > 0 && workout[i - 1].supersetGroup === w.supersetGroup;
@@ -3229,7 +3368,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                       <span style={{ display: "block", fontSize: 14.5, fontWeight: current ? 700 : 500, color: current ? T.accent : T.text, lineHeight: 1.3 }}>{w.name}</span>
                       {inSuperset && !prevSame && <span style={{ display: "block", fontSize: 11.5, color: "#5B8DEF", marginTop: 2 }}>Superset</span>}
                     </span>
-                    <span style={{ fontSize: 13, color: done ? T.green : T.dim, whiteSpace: "nowrap", flexShrink: 0 }}>{doneCount}/{w.planned}{done ? " ✓" : ""}</span>
+                    <span style={{ fontSize: 13, color: done ? T.green : T.dim, whiteSpace: "nowrap", flexShrink: 0 }}>{doneCount}/{plannedOf(w)}{done ? " ✓" : ""}</span>
                   </button>
                 );
               })}
@@ -3260,7 +3399,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
           return (
           <div style={{ position: "absolute", inset: 0, zIndex: 10, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
             <div onClick={closeMenu} style={{ position: "absolute", inset: 0, background: "rgba(10,11,13,0.6)", animation: "fadeIn 0.18s ease" }} />
-            <div style={{ position: "relative", maxHeight: "92%", overflowY: "auto", background: T.surface, borderTop: `1px solid ${T.line}`, borderRadius: "18px 18px 0 0", padding: "6px 16px 18px", animation: "sheetUp 0.22s ease" }}>
+            <div style={{ position: "relative", maxHeight: "92%", overflowY: "auto", background: T.surface, borderTop: `1px solid ${T.line}`, borderRadius: "18px 18px 0 0", padding: "6px 16px calc(18px + env(safe-area-inset-bottom, 0px))", animation: "sheetUp 0.22s ease" }}>
               {cancelConfirm ? (
                 <>
                   <button onClick={() => setCancelConfirm(false)} aria-label="Back to menu" style={{ display: "block", width: 64, height: 22, margin: "0 auto 8px", background: "none", border: "none", padding: 0 }}>
@@ -3456,7 +3595,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
         <button onClick={() => setShowJump(true)} aria-label="Show all exercises" style={{ display: "flex", gap: 3, padding: "10px 16px 0", background: "none", border: "none", width: "100%" }}>
           {workout.map((w, i) => {
             const doneCount = allSets[i].filter((x) => !x.isWarmup).length;
-            const pct = w.planned > 0 ? Math.min(100, (doneCount / w.planned) * 100) : 0;
+            const pct = plannedOf(w) > 0 ? Math.min(100, (doneCount / plannedOf(w)) * 100) : 0;
             const color = pct >= 100 ? T.green : i === exIdx ? T.accent : tc("#5A606B");
             return (
               <span key={i} style={{ flex: 1, height: 5, borderRadius: 3, background: T.line, overflow: "hidden", outline: i === exIdx ? `1px solid ${T.accent}` : "none", outlineOffset: 1 }}>
@@ -3467,7 +3606,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
         </button>
 
         {/* Header */}
-        <div style={{ padding: "10px 16px 12px", borderBottom: `1px solid ${T.line}` }}>
+        <div style={{ padding: `10px 16px ${wizardOpen ? 12 : 4}px`, borderBottom: `1px solid ${T.line}` }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <button onClick={() => goTo(exIdx - 1)} style={arrowBtn(exIdx === 0)} aria-label="Previous exercise">‹</button>
             <button onClick={() => setShowJump(true)} aria-label={`${ex.name}. Show all exercises`} style={{ flex: 1, minWidth: 0, background: "none", border: "none", padding: 0, textAlign: "center", color: T.text }}>
@@ -3481,30 +3620,55 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
 
           {!wizardOpen && (
           <>
-          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap", alignItems: "stretch" }}>
-            <button onClick={() => { setShowIdeology(!showIdeology); setShowTargetInfo(false); }} style={{ flex: "0 1 auto", minHeight: 40, fontSize: 13, color: T.text, background: T.surface2, border: `1px solid ${showIdeology ? T.accent : T.line}`, padding: "3px 10px", display: "flex", alignItems: "center", gap: 5, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>
-              {hasScheme ? <>Set {setNum} · {formatRange(setRange)} reps</> : <>{effIdeology} · {ideo.low}-{ideo.high} reps</>}
-              {(ex.ideology || hasScheme) && <span style={{ width: 5, height: 5, borderRadius: 3, background: T.accent, display: "inline-block" }} title="Override for this exercise" />}
-              <span style={{ fontSize: 9, color: T.dim }}>▾</span>
+          {/* Target and training focus in one bar (v1.33.0). */}
+          <div style={{ display: "flex", height: 44, marginTop: 10, boxSizing: "border-box", border: `1px solid ${nextWarmupIndex != null ? tc("#D9894A") : T.accentDeep}`, borderRadius: BTN_RADIUS, overflow: "hidden" }}>
+            <button
+              onClick={() => { setShowTargetInfo(!showTargetInfo); setShowIdeology(false); setShowMachineSetup(false); }}
+              aria-expanded={showTargetInfo}
+              style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "0 8px", border: "none", background: nextWarmupIndex != null ? "rgba(217,137,74,0.12)" : "rgba(196,163,90,0.10)", color: T.text, whiteSpace: "nowrap" }}
+            >
+              <FirstThatFits
+                options={nextWarmupIndex != null ? [`Warmup ${nextWarmupIndex + 1} of ${ex.plannedWarmup}`, `W${nextWarmupIndex + 1}`] : ["Target", ""]}
+                style={{ ...BTN_TEXT, flex: "0 1 auto", fontSize: 12.5, color: nextWarmupIndex != null ? tc("#D9894A") : T.dim }}
+              />
+              <span style={{ flexShrink: 0, fontFamily: "'Chakra Petch', sans-serif", fontSize: 19, fontWeight: 700, color: nextWarmupIndex != null ? tc("#D9894A") : T.text }}>
+                {nextWarmupIndex != null ? nextWarmupWeight : target.weight} {unit} × {target.reps}
+              </span>
+              <span aria-hidden="true" style={{ flexShrink: 0, fontSize: 11, color: T.dim }}>ⓘ</span>
             </button>
-          <button
-            onClick={() => setShowTargetInfo(!showTargetInfo)}
-            style={{ flex: "1 1 150px", minWidth: 0, padding: "8px 12px", flexWrap: "wrap", border: `1px solid ${nextWarmupIndex != null ? tc("#D9894A") : showTargetInfo ? T.accent : T.line}`, background: nextWarmupIndex != null ? "rgba(217,137,74,0.12)" : "rgba(196,163,90,0.08)", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, ...BTN_TEXT, borderRadius: BTN_RADIUS }}
-          >
-            <span style={{ fontSize: 11, color: nextWarmupIndex != null ? tc("#D9894A") : T.dim, fontWeight: nextWarmupIndex != null ? 700 : 400 }}>
-              {nextWarmupIndex != null ? `Warmup ${nextWarmupIndex + 1} of ${ex.plannedWarmup}` : "Target"}
-            </span>
-            <span style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 20, fontWeight: 700, whiteSpace: "nowrap", color: nextWarmupIndex != null ? tc("#D9894A") : T.text, letterSpacing: 0.3 }}>
-              {nextWarmupIndex != null ? nextWarmupWeight : target.weight} {unit} <span style={{ color: T.dim, fontWeight: 500 }}>×</span> {target.reps}
-            </span>
-            <span style={{ fontSize: 11, color: T.dim }}>ⓘ</span>
-          </button>
+            <button
+              onClick={() => { setShowIdeology(!showIdeology); setShowTargetInfo(false); setShowMachineSetup(false); }}
+              aria-expanded={showIdeology}
+              aria-label="Training focus and rep targets"
+              style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 5, padding: "0 10px", border: "none", borderLeft: `1px solid ${nextWarmupIndex != null ? tc("#D9894A") : T.accentDeep}`, background: T.surface, color: T.text, fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", ...BTN_TEXT, borderRadius: 0 }}
+            >
+              {hasScheme ? <>Set {setNum} · {formatRange(setRange)}</> : <>{effIdeology} {ideo.low}-{ideo.high}</>}
+              {(ex.ideology || hasScheme) && <span style={{ width: 5, height: 5, borderRadius: 3, background: T.accent, display: "inline-block" }} title="Set for this exercise only" />}
+              <span aria-hidden="true" style={{ fontSize: 9, color: T.dim }}>▾</span>
+            </button>
           </div>
+
+          {backedOff && !headerPanelOpen && (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, padding: "6px 6px 6px 12px", border: `1px solid ${tc("#3F6E55")}`, borderRadius: 8, background: tc("#1F3329") }}>
+              <div style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap" }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text, lineHeight: 1.3 }}>Backing off: {deloadReason(backedOff.reason).title}</div>
+                <div style={{ fontSize: 12, color: tc("#82AD93"), lineHeight: 1.35 }}>
+                  {backedOff.reason === "heavy" ? "Climbs again as you hit your reps"
+                    : backedOff.reason === "worn" ? `Stop 3 to 4 reps short · until ${new Date(backedOff.endsAt).toLocaleDateString(undefined, { month: "numeric", day: "numeric" })}`
+                    : backedOff.reason === "form" ? "Stop about 3 reps short of failure"
+                    : "Stop if it gets worse"}
+                </div>
+              </div>
+              <button onClick={endBackOff} style={{ flexShrink: 0, height: 36, padding: "0 12px", border: `1px solid ${T.green}`, background: "none", color: T.text, fontSize: 14, fontWeight: 600, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>{backedOff.reason === "heavy" ? "Undo" : "End now"}</button>
+            </div>
+          )}
 
           {showTargetInfo && (
             <div style={{ marginTop: 10, background: T.surface2, border: `1px solid ${T.line}`, borderRadius: 12, padding: "10px 12px", fontSize: 12, color: T.dim, lineHeight: 1.5 }}>
               {nextWarmupIndex != null ? (
                 <>This is warmup set <b style={{ color: T.text }}>{nextWarmupIndex + 1} of {ex.plannedWarmup}</b> for this exercise, set at <b style={{ color: T.text }}>{getWarmupPercents(ex.plannedWarmup, getPrefs().warmupPercentSchemes)[nextWarmupIndex]}%</b> of your {target.weight} {unit} working target, rounded to the nearest loadable increment. Adjust these percentages anytime in Settings → Training Preferences → Warmup Set Weights.</>
+              ) : target.deload ? (
+                <><b style={{ color: T.text }}>Backing off: {deloadReason(target.deload).title}.</b> {deloadReason(target.deload).effort} {deloadReason(target.deload).why}</>
               ) : target.fromProgram ? (
                 <><b style={{ color: T.text }}>Program coach:</b> {target.reasonText}</>
               ) : target.backoff ? (
@@ -3526,6 +3690,9 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
               )}
               {!target.fromProgram && isFineStep(target.step, unit) && (
                 <> Rounded to <b style={{ color: T.text }}>{target.step} {unit}</b> steps, since you've logged {target.step} {unit} increments on this exercise.</>
+              )}
+              {!backedOff && !target.fromProgram && target.weight > target.step && (
+                <button onClick={() => setShowBackOff(true)} style={{ display: "block", width: "100%", height: 44, marginTop: 10, border: `1px solid ${tc("#4A4F57")}`, background: T.surface, color: T.text, fontSize: 16, fontWeight: 600, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>Back off this exercise</button>
               )}
             </div>
           )}
@@ -3558,19 +3725,19 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
             </div>
           )}
 
-          <div style={{ marginTop: 8 }}>
-            {!showMachineSetup ? (
-              <div style={{ textAlign: "center" }}>
-                <button onClick={() => setShowMachineSetup(true)} style={{ background: "none", border: "none", color: T.dim, fontSize: 12, padding: 0 }}>
-                  <IconGear size={11} /> {activeMachine ? `${activeMachine}${machineSetupSummary ? " · " + machineSetupSummary : ""}` : (machineSetupSummary || "Machine setup")}
-                </button>
-              </div>
-            ) : (
-              <div style={{ background: T.surface2, border: `1px solid ${T.line}`, borderRadius: 10, padding: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                  <div style={{ fontSize: 11, color: T.dim, textTransform: "uppercase", letterSpacing: 1 }}>Machine setup</div>
-                  {machineSetupSummary && <button onClick={clearMachineSetup} style={{ background: "none", border: "none", color: T.accent, fontSize: 11 }}>Clear</button>}
-                </div>
+          {/* Setup and notes: one line, one panel (v1.33.0). */}
+          <button
+            onClick={() => { setShowMachineSetup(!showMachineSetup); setShowTargetInfo(false); setShowIdeology(false); }}
+            aria-expanded={showMachineSetup}
+            style={{ width: "100%", height: 36, marginTop: 2, display: "flex", alignItems: "center", justifyContent: "center", gap: 7, padding: "0 4px", background: "none", border: "none", color: T.dim, fontSize: 13 }}
+          >
+            <IconGear size={13} style={{ flexShrink: 0 }} />
+            <FirstThatFits options={setupLine} style={{ flex: "0 1 auto" }} />
+            <span aria-hidden="true" style={{ flexShrink: 0, fontSize: 9 }}>{showMachineSetup ? "▴" : "▾"}</span>
+          </button>
+
+          {showMachineSetup && (
+              <div style={{ background: T.surface2, border: `1px solid ${T.line}`, borderRadius: 10, padding: 12, marginBottom: 8 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
                   <button onClick={() => setActiveMachine("")} style={{ fontSize: 12, fontWeight: 600, padding: "4px 10px", border: `1px solid ${!activeMachine ? T.accent : T.line}`, background: !activeMachine ? "rgba(196,163,90,0.12)" : T.surface, color: !activeMachine ? T.text : T.dim, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>Default</button>
                   {savedMachines.map((m) =>
@@ -3598,7 +3765,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                   {!addingMachine ? (
                     <button
                       onClick={() => { setAddingMachine(true); setNewMachineName(""); }}
-                      style={{ fontSize: 11, fontWeight: 700, padding: "4px 10px", borderRadius: 999, border: `1px dashed ${T.line}`, background: "none", color: T.dim }}
+                      style={{ fontSize: 12, fontWeight: 600, padding: "4px 10px", border: `1px dashed ${tc("#4A4F57")}`, background: "none", color: T.dim, ...BTN_TEXT, borderRadius: BTN_RADIUS }}
                     >+ Machine</button>
                   ) : null}
                 </div>
@@ -3632,198 +3799,94 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                     )}
                   </div>
                 )}
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <div style={{ fontSize: 13, color: T.text, flex: 1 }}>Seat height</div>
-                  {heightField("Seat height")}
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <div style={{ fontSize: 13, color: T.text, flex: 1 }}>Bar height</div>
-                  {heightField("Bar height")}
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <div style={{ fontSize: 13, color: T.text, flex: 1 }}>Cable height</div>
-                  {heightField("Cable height")}
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <div style={{ fontSize: 13, color: T.text, flex: 1 }}>Arm setting</div>
-                  {heightField("Arm setting")}
-                </div>
-                <textarea
-                  value={machineFieldValue("_machineNotes")}
-                  onChange={(e) => updateMachineField("_machineNotes", e.target.value)}
-                  placeholder="Other setup details (pin position, attachment, etc.)"
-                  rows={2}
-                  style={{ width: "100%", background: T.surface, border: `1px solid ${T.line}`, borderRadius: 8, color: T.text, fontSize: 13, padding: 8, outline: "none", resize: "none", boxSizing: "border-box", fontFamily: "inherit", marginTop: 2 }}
-                />
-                <div style={{ fontSize: 10, color: T.dim, marginTop: 4 }}>{savedMachines.length > 0 ? "Saved per machine, carries over session to session." : "Saved per exercise, carries over session to session. Add a machine above if this exercise is done on more than one."}</div>
-                <div style={{ textAlign: "right", marginTop: 4 }}><button onClick={() => setShowMachineSetup(false)} aria-label="Done" style={smallBtn}><IconCheck size={12} /></button></div>
-              </div>
-            )}
-          </div>
-
-          {ex.setupFields.length > 0 && (
-            <div style={{ marginTop: 8 }}>
-              {!showSetup ? (
-                <div style={{ textAlign: "center" }}>
-                  <button onClick={() => setShowSetup(true)} style={{ background: "none", border: "none", color: T.dim, fontSize: 12, padding: 0 }}>
-                    {setupSummary ? <><IconGear size={11} /> {setupSummary}</> : <><IconGear size={11} /> Set up ({ex.setupFields.map((f) => f.toLowerCase()).join(", ")})</>}
-                  </button>
-                </div>
-              ) : (
-                <div style={{ background: T.surface2, border: `1px solid ${T.line}`, borderRadius: 10, padding: 10 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <div style={{ fontSize: 11, color: T.dim, textTransform: "uppercase", letterSpacing: 1 }}>Equipment setup</div>
-                    {setupSummary && <button onClick={clearSetup} style={{ background: "none", border: "none", color: T.accent, fontSize: 11 }}>Clear</button>}
-                  </div>
-                  {ex.setupFields.map((f) => (
-                    <div key={f} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                      <div style={{ fontSize: 13, color: T.text, flex: 1 }}>{f}</div>
-                      <input value={ex.setup[f] || ""} onChange={(e) => updateSetup(f, e.target.value)} placeholder="—" style={{ width: 90, background: T.surface, border: `1px solid ${T.line}`, borderRadius: 8, color: T.text, fontSize: 13, padding: "5px 8px", outline: "none", textAlign: "center", boxSizing: "border-box" }} />
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px 14px" }}>
+                  {machineFields.map((f) => (
+                    <div key={f} style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                      <div style={{ fontSize: 13, color: T.text, flex: 1, minWidth: 0, whiteSpace: "nowrap" }}>{f.split(" ")[0]}</div>
+                      {heightField(f)}
                     </div>
                   ))}
-                  <div style={{ fontSize: 10, color: T.dim, marginTop: 4 }}>Saved per exercise until you clear it.</div>
-                  <div style={{ textAlign: "right", marginTop: 4 }}><button onClick={() => setShowSetup(false)} aria-label="Done" style={smallBtn}><IconCheck size={12} /></button></div>
                 </div>
-              )}
-            </div>
-          )}
-
-          <div ref={noteAnchorRef} />
-          {!editingNote ? (
-            <div style={{ marginTop: 6, textAlign: "center", display: "flex", justifyContent: "center", alignItems: "center", gap: 6 }}>
-              <button onClick={() => { setNoteDraft(ex.notes); setEditingNote(true); }} style={{ background: "none", border: "none", color: T.dim, fontSize: 12, fontStyle: ex.notes ? "italic" : "normal", padding: 0 }}>
-                {ex.notes ? <>"{ex.notes}" <IconPencil size={11} /></> : "+ Add note"}
-              </button>
-            </div>
-          ) : (
-            <div style={{ marginTop: 6 }}>
-              <textarea value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} placeholder="Cues, tempo, anything worth remembering..." rows={2} style={{ width: "100%", background: T.surface2, border: `1px solid ${T.line}`, borderRadius: 10, color: T.text, fontSize: 13, padding: 8, outline: "none", resize: "none", boxSizing: "border-box", fontFamily: "inherit" }} />
-              <div style={{ fontSize: 10, color: T.dim, marginTop: 3 }}>Saved per exercise, persists across sessions until deleted.</div>
-              <div style={{ display: "flex", gap: 6, marginTop: 6, justifyContent: "flex-end" }}>
-                {ex.notes && <button onClick={() => { deleteNote(); setEditingNote(false); }} style={{ ...smallBtn, color: T.danger }}>Delete</button>}
-                <button onClick={() => setEditingNote(false)} style={smallBtn}>Cancel</button>
-                <button onClick={saveNote} style={{ ...smallBtn, color: T.text, borderColor: T.accent }}>Save note</button>
+                {extraSetupFields.map((f) => (
+                  <div key={f} style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+                    <div style={{ fontSize: 13, color: T.text, flex: 1, minWidth: 0 }}>{f}</div>
+                    <input value={ex.setup[f] || ""} onChange={(e) => updateSetup(f, e.target.value)} placeholder="–" style={{ width: 110, height: 34, background: T.surface, border: `1px solid ${T.line}`, borderRadius: BTN_RADIUS, color: T.text, fontSize: 14, padding: "0 8px", outline: "none", textAlign: "center", boxSizing: "border-box" }} />
+                  </div>
+                ))}
+                <textarea
+                  value={ex.notes}
+                  onChange={(e) => updateNotes(e.target.value)}
+                  onBlur={flushNote}
+                  aria-label="Notes"
+                  placeholder="Notes: cues, tempo, pin position, attachment"
+                  rows={Math.max(2, Math.min(6, ex.notes.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 38)), 0)))}
+                  style={{ display: "block", width: "100%", background: T.surface, border: `1px solid ${T.line}`, borderRadius: BTN_RADIUS, color: T.text, fontSize: 14, lineHeight: 1.4, padding: "8px 10px", outline: "none", resize: "none", boxSizing: "border-box", fontFamily: "inherit", marginTop: 10 }}
+                />
+                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                  {machineSetupSummary && <button onClick={clearMachineSetup} style={{ flexShrink: 0, height: 40, padding: "0 14px", border: `1px solid ${T.line}`, background: "none", color: T.dim, fontSize: 14, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>Clear setup</button>}
+                  <button onClick={() => setShowMachineSetup(false)} style={{ flex: 1, height: 40, border: `1px solid ${tc("#4A4F57")}`, background: T.surface, color: T.text, fontSize: 15, fontWeight: 600, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>Done</button>
+                </div>
               </div>
-            </div>
           )}
           </>
           )}
         </div>
 
-        {!wizardOpen && flash && (
-          <div style={{ margin: "12px 16px 0", padding: "10px 12px", borderRadius: 10, fontSize: 13, lineHeight: 1.4, background: flash.type === "progress" ? "rgba(106,158,128,0.12)" : T.surface2, border: `1px solid ${flash.type === "progress" ? T.green : T.line}`, color: flash.type === "progress" ? tc("#82AD93") : T.text }}>{flash.msg}</div>
-        )}
-
         {!wizardOpen && (
-        <div key={exIdx} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ flex: 1, padding: "12px 16px", overflowY: "auto", animation: "slideIn 0.18s ease", display: "flex", flexDirection: "column", minHeight: 0 }}>
-          <div style={{ display: "flex", gap: 10, marginBottom: 6 }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              {deleteMode ? (
-                confirmDeleteSets ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6, background: "rgba(232,90,90,0.12)", border: `1px solid ${T.accent}`, borderRadius: 10, padding: "8px 10px" }}>
-                    <span style={{ fontSize: 11.5, color: T.text }}>Delete {selectedForDelete.size} set{selectedForDelete.size === 1 ? "" : "s"}? This can't be undone.</span>
-                    <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-                      <button onClick={() => setConfirmDeleteSets(false)} style={smallBtn}>Cancel</button>
-                      <button
-                        onClick={() => {
-                          deleteLoggedSets(exIdx, selectedForDelete);
-                          setDeleteMode(false); setSelectedForDelete(new Set()); setConfirmDeleteSets(false);
-                        }}
-                        style={{ ...smallBtn, background: T.accent, color: T.bg, borderColor: T.accent, ...BTN_TEXT, borderRadius: BTN_RADIUS }}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ height: 22, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                    <span style={{ fontSize: 11, color: T.dim, whiteSpace: "nowrap" }}>{selectedForDelete.size} selected</span>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <button onClick={() => { setDeleteMode(false); setSelectedForDelete(new Set()); }} style={smallBtn}>Cancel</button>
-                      <button
-                        onClick={() => selectedForDelete.size > 0 && setConfirmDeleteSets(true)}
-                        disabled={selectedForDelete.size === 0}
-                        style={{ ...smallBtn, opacity: selectedForDelete.size === 0 ? 0.5 : 1, color: T.danger, borderColor: T.danger }}
-                      >
-                        Delete ({selectedForDelete.size})
-                      </button>
-                    </div>
-                  </div>
-                )
-              ) : (
-                <div style={{ height: 22, display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 6 }}>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    {lastWeek.length > sets.length && <button onClick={copyAll} style={{ ...smallBtn, whiteSpace: "nowrap" }}>Copy last session</button>}
-                    {sets.length > 0 && <button onClick={() => setDeleteMode(true)} style={{ ...smallBtn, whiteSpace: "nowrap" }}>Delete sets</button>}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
+        <div key={exIdx} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ flex: 1, padding: "6px 16px 0", animation: "slideIn 0.18s ease", display: "flex", flexDirection: "column", minHeight: 0 }}>
           {(() => {
             // One list of paired rows (see PairedSetRow): row i is last
             // session's set i beside today's set i. Today always carries one
-            // extra "next" slot (except mid-delete-selection); rows run to
-            // whichever side is longer.
-            const todaySlots = sets.length + (deleteMode ? 0 : 1);
-            const totalRows = Math.max(lastWeek.length, todaySlots);
-            const todayLabels = setLabels(sets);
-            const lastLabels = setLabels(lastWeek);
-            const nextLabel = String(sets.filter((x) => !x.isWarmup).length + 1);
+            // extra "next" slot; rows run to whichever is longest of today,
+            // last session and today's plan. While worn down, last session's
+            // extra sets are left off so the shorter plan is what you see.
+            const totalPlanned = (ex.plannedWarmup || 0) + planned;
+            const cutShort = backedOff && backedOff.reason === "worn";
+            const totalRows = Math.max(sets.length + 1, totalPlanned, cutShort ? 0 : lastWeek.length);
+            const plan = [...sets, ...Array.from({ length: Math.max(0, totalRows - sets.length) }, (_, j) => ({ isWarmup: sets.length + j < (ex.plannedWarmup || 0) }))];
+            const labels = setLabels(plan);
             const lastAt = lastWeek[0] && lastWeek[0].completedAt;
             const lastDateLabel = lastAt ? new Date(lastAt).toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : "Last time";
             const lastStats = sessionStats(lastWeek);
             const todayStats = sessionStats(sets);
-            const colHead = { fontSize: 11.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
+            const quiet = !!(backedOff && backedOff.reason !== "heavy");
             return (
           <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-            <div style={{ display: "grid", gridTemplateColumns: PAIR_COLUMNS(false), columnGap: 8, padding: "0 11px 6px", alignItems: "end" }}>
+            <div style={{ display: "grid", gridTemplateColumns: PAIR_COLUMNS(), columnGap: 8, padding: "0 11px", height: 24, alignItems: "center", fontSize: 12, whiteSpace: "nowrap" }}>
               <span />
-              <span style={{ ...colHead, color: T.dim }}>{lastWeek.length > 0 ? <>↺ {lastDateLabel}</> : "First time"}</span>
+              <span style={{ color: T.dim }}>{lastWeek.length > 0 ? lastDateLabel : "First time"}</span>
               <span />
-              <span style={{ ...colHead, color: T.accent, fontWeight: 700 }}>Today</span>
+              <span style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
+                <span style={{ color: T.accent, fontWeight: 700 }}>Today</span>
+                {todayStats.totalVolume > 0 && (
+                  <span title="Working volume today, and the difference from last session" style={{ fontFamily: "'Saira Condensed', sans-serif", fontSize: 13, color: T.dim }}>{Math.round(todayStats.totalVolume).toLocaleString()} {unit} {lastWeek.length > 0 && !quiet && diffLabel(todayStats.totalVolume - lastStats.totalVolume)}</span>
+                )}
+              </span>
             </div>
             <div ref={todayRowsRef} className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: ROW_GAP }}>
               {Array.from({ length: totalRows }).map((_, i) => {
                 const today = sets[i];
                 const last = lastWeek[i] || null;
-                if (today) {
-                  return (
-                    <PairedSetRow
-                      key={i}
-                      state="logged"
-                      label={todayLabels[i]}
-                      last={last}
-                      today={today}
-                      unit={unit}
-                      deleteMode={deleteMode}
-                      selected={selectedForDelete.has(i)}
-                      onToggleWarmup={() => toggleSetWarmup(exIdx, i)}
-                      onRowTap={() => openWizard(today, i)}
-                      onToggleSelect={() => {
-                        setSelectedForDelete((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(i)) next.delete(i); else next.add(i);
-                          return next;
-                        });
-                      }}
-                    />
-                  );
-                }
-                if (i === sets.length && !deleteMode) {
-                  return <PairedSetRow key={i} state="next" label={nextLabel} last={last} unit={unit} onLogNext={() => openWizard()} />;
-                }
-                return <PairedSetRow key={i} state="upcoming" label={lastLabels[i]} last={last} unit={unit} />;
+                const state = today ? "logged" : i === sets.length ? "next" : "upcoming";
+                return (
+                  <PairedSetRow
+                    key={i}
+                    state={state}
+                    label={labels[i]}
+                    warmup={!!plan[i].isWarmup}
+                    last={last}
+                    today={today}
+                    unit={unit}
+                    h={rowH}
+                    quiet={quiet}
+                    onToggleWarmup={() => toggleSetWarmup(exIdx, i)}
+                    onRowTap={() => openWizard(today, i)}
+                    onLogNext={() => openWizard()}
+                  />
+                );
               })}
             </div>
-            {sets.length > 0 && (
-              <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.line}`, display: "flex", justifyContent: "space-between", gap: 10, fontSize: 11, color: T.dim, whiteSpace: "nowrap" }}>
-                <span>Volume <b style={{ color: T.text, fontWeight: 700 }}>{todayStats.totalVolume.toLocaleString()} {unit}</b> {lastWeek.length > 0 && diffLabel(todayStats.totalVolume - lastStats.totalVolume)}</span>
-                <span>Best e1RM <b style={{ color: T.text, fontWeight: 700 }}>{Math.round(todayStats.bestE1RM)}</b> {lastWeek.length > 0 && diffLabel(todayStats.bestE1RM - lastStats.bestE1RM)}</span>
-              </div>
-            )}
-            {groupSessionId && ex && !deleteMode && (
+            {groupSessionId && ex && (
               <GroupLiftRow
                 userId={user.id}
                 members={group.members}
@@ -3840,84 +3903,68 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
         </div>
         )}
 
-        {/* Planned-sets-complete popup: replaces the old permanent "Next
-            exercise" bar so the bottom of the screen isn't occupied by a
-            nudge to move on the moment it's technically possible to --
-            it surfaces once, can be dismissed to keep adding sets here,
-            and comes back if you navigate away and back to this exercise. */}
-        {!wizardOpen && exDone && !workoutDone && !nextExPopupDismissed && (() => {
-          const nextIdx = workout.findIndex((w, i) => allSets[i].filter((s) => !s.isWarmup).length < w.planned);
-          if (nextIdx === -1) return null;
-          return (
-            <div style={{ margin: "0 16px 12px", padding: "12px 14px", borderRadius: 14, background: T.surface, border: `1px solid ${T.green}`, display: "flex", alignItems: "center", gap: 10, animation: "slideIn 0.18s ease" }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 11, color: T.dim, marginBottom: 6 }}>Planned sets complete</div>
-                <button onClick={() => goTo(nextIdx)} style={{ width: "100%", padding: "11px 0", borderRadius: 10, border: "none", background: T.green, color: T.bg, fontSize: 14.5, fontWeight: 700 }}>
-                  Next exercise: {workout[nextIdx].short} →
-                </button>
-              </div>
-              <button onClick={() => setNextExPopupDismissed(true)} aria-label="Dismiss" style={{ background: "none", border: "none", color: T.dim, fontSize: 18, lineHeight: 1, padding: 4, alignSelf: "flex-start" }}>×</button>
-            </div>
-          );
-        })()}
-
-        {!wizardOpen && restEndsAt !== null && (() => {
-          // Background rest timer (v1.14.0): a slim pill above the bottom of
-          // the screen instead of a strip across the top. It drains as rest
-          // runs out, never covers the set list's "Tap to log" row, and
-          // offers +15s / Skip. Once rest is over it flips to "over by"
-          // and tapping it dismisses.
-          const over = restOverSec > 0;
+        {!wizardOpen && (() => {
+          // One fixed-height slot at the bottom (v1.33.0): the rest timer,
+          // joined by Next exercise or Finish workout once this exercise's
+          // planned sets are in. Always the same height, so the set rows
+          // above never resize mid-workout.
+          const running = restEndsAt !== null;
+          const over = running && restOverSec > 0;
           const total = restTotalRef.current || 0;
-          const frac = over || !total ? 0 : Math.max(0, Math.min(1, (restLeft * 1000) / total));
-          const pillBtn = { background: "none", border: "none", color: T.dim, fontSize: 12.5, fontWeight: 600, padding: "6px 8px", whiteSpace: "nowrap" };
+          const frac = !running || over || !total ? 0 : Math.max(0, Math.min(1, (restLeft * 1000) / total));
+          const restMs = (getPrefs().warmupRestEnabled && nextWarmupIndex != null ? (ex.warmupRestSeconds || getPrefs().warmupRestSeconds) : (ex.restSeconds || getPrefs().restSeconds)) * 1000;
+          const nextIdx = exDone && !workoutDone ? workout.findIndex((w, i) => allSets[i].filter((s) => !s.isWarmup).length < plannedOf(w)) : -1;
+          const action = exDone && workoutDone ? "finish" : nextIdx !== -1 ? "next" : null;
+          // Buttons fill the slot's full height for an easy tap even though
+          // the bar drawn behind them is slimmer.
+          const barBtn = { position: "relative", height: FOOTER_H, padding: "0 10px", background: "none", border: "none", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" };
           return (
-            <div style={{ padding: "0 16px 10px" }}>
-              <div
-                onClick={over ? () => setRestEndsAt(null) : undefined}
-                role={over ? "button" : undefined}
-                aria-label={over ? "Dismiss rest timer" : undefined}
-                style={{ position: "relative", overflow: "hidden", display: "flex", alignItems: "center", gap: 8, minHeight: 44, padding: "0 6px 0 12px", borderRadius: 999, background: T.surface2, border: `1px solid ${over ? T.accent : T.line}`, cursor: over ? "pointer" : "default" }}
-              >
-                <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${frac * 100}%`, background: "rgba(196,163,90,0.16)", transition: "width 1s linear" }} />
-                <span style={{ position: "relative", width: 8, height: 8, borderRadius: 999, background: T.accent, flexShrink: 0 }} />
-                <span style={{ position: "relative", fontFamily: "'Chakra Petch', sans-serif", fontSize: 20, fontWeight: 700, color: T.text, fontVariantNumeric: "tabular-nums" }}>
-                  {over ? `+${mmss(restOverSec)}` : mmss(restLeft)}
-                </span>
-                <span style={{ position: "relative", flex: 1, fontSize: 12, color: over ? T.accent : T.dim, whiteSpace: "nowrap" }}>{over ? "Rest's up · tap to dismiss" : isPaused ? "Rest · paused" : "Rest"}</span>
-                {!over && (
-                  <>
-                    <button onClick={() => { restTotalRef.current += 15000; setRestEndsAt(restEndsAt + 15000); }} style={{ ...pillBtn, position: "relative" }}>+15s</button>
-                    <button onClick={() => setRestEndsAt(null)} style={{ ...pillBtn, position: "relative", color: T.text }}>Skip</button>
-                  </>
+            <div style={{ position: "relative", padding: "6px 16px max(8px, calc(env(safe-area-inset-bottom, 0px) - 6px))" }}>
+              {(undoDelete || flash) && (
+                <div role="status" style={{ position: "absolute", left: 16, right: 16, bottom: "100%", zIndex: 5, display: "flex", alignItems: "center", gap: 10, minHeight: 44, boxSizing: "border-box", padding: undoDelete ? "0 4px 0 14px" : "10px 14px", borderRadius: 8, fontSize: 13, lineHeight: 1.4, background: T.surface2, border: `1px solid ${flash && !undoDelete && flash.type === "progress" ? T.green : tc("#4A4F57")}`, color: T.text, boxShadow: "0 6px 20px rgba(0,0,0,0.35)", animation: "fadeIn 0.15s ease" }}>
+                  <span style={{ flex: 1 }}>{undoDelete ? `Set ${undoDelete.label} deleted` : flash.msg}</span>
+                  {undoDelete && <button onClick={undoDeleteSet} style={{ height: 40, padding: "0 14px", border: "none", background: "none", color: T.accent, fontSize: 15, fontWeight: 700, ...BTN_TEXT }}>Undo</button>}
+                </div>
+              )}
+              <div style={{ display: "flex", gap: 8, height: FOOTER_H, alignItems: "center" }}>
+                <div
+                  onClick={over ? () => setRestEndsAt(null) : undefined}
+                  role={over ? "button" : undefined}
+                  aria-label={over ? "Dismiss rest timer" : undefined}
+                  style={{ position: "relative", flex: action ? "0 0 auto" : 1, minWidth: 0, height: FOOTER_H, display: "flex", alignItems: "center", paddingLeft: 12, cursor: over ? "pointer" : "default" }}
+                >
+                  <div aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, top: 4, height: 32, boxSizing: "border-box", borderRadius: BTN_RADIUS, overflow: "hidden", background: running ? T.surface2 : "none", border: `1px solid ${over ? T.accent : T.line}` }}>
+                    <div style={{ height: "100%", width: `${frac * 100}%`, background: "rgba(196,163,90,0.2)", transition: "width 1s linear" }} />
+                  </div>
+                  <span style={{ position: "relative", fontFamily: "'Chakra Petch', sans-serif", fontSize: 16, fontWeight: 700, color: running ? T.text : T.dim, fontVariantNumeric: "tabular-nums" }}>
+                    {over ? `+${mmss(restOverSec)}` : mmss(running ? restLeft : Math.round(restMs / 1000))}
+                  </span>
+                  {!action && <span style={{ position: "relative", flex: 1, paddingLeft: 8, fontSize: 12.5, color: over ? T.accent : T.dim, whiteSpace: "nowrap" }}>{over ? "Rest's up, tap to clear" : isPaused && running ? "Rest, paused" : "Rest"}</span>}
+                  {running && !over && !action && <button onClick={() => { restTotalRef.current += 15000; setRestEndsAt(restEndsAt + 15000); }} style={{ ...barBtn, color: T.dim }}>+15s</button>}
+                  {running && !over && <button onClick={() => setRestEndsAt(null)} style={{ ...barBtn, color: T.text }}>Skip</button>}
+                  {over && action && <span style={{ position: "relative", width: 12 }} />}
+                  {!running && <button onClick={() => { restTotalRef.current = restMs; setRestEndsAt(Date.now() + restMs); }} disabled={isPaused} style={{ ...barBtn, color: T.dim }}>Start</button>}
+                </div>
+                {action === "next" && (
+                  <button onClick={() => goTo(nextIdx)} style={{ flex: 1, minWidth: 0, height: FOOTER_H, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 10px", border: "none", background: T.green, color: T.bg, fontSize: 16, fontWeight: 700, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>
+                    <FirstThatFits options={[`Next: ${workout[nextIdx].name}`, `Next: ${workout[nextIdx].short}`, "Next exercise"]} />
+                  </button>
+                )}
+                {action === "finish" && (
+                  <button onClick={() => { setShowMenu(true); setFinishConfirm(true); }} style={{ flex: 1, minWidth: 0, height: FOOTER_H, border: "none", background: T.green, color: T.bg, fontSize: 16, fontWeight: 700, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>Finish workout</button>
                 )}
               </div>
             </div>
           );
         })()}
 
-        {(() => {
-          // Bottom bar only has two possible contents now that "add a set"
-          // lives in the list itself: the Finish button, and the best-e1RM
-          // stat line. With neither (fresh exercise, mid-set, no PR-worthy
-          // lift logged yet), skip the bar entirely rather than showing an
-          // empty bordered strip with nothing in it.
-          const hasBottomContent = wizardOpen || (exDone && workoutDone);
-          if (!hasBottomContent) return null;
-          return (
-        <div style={wizardOpen ? { borderTop: `1px solid ${T.line}`, background: T.surface, padding: 16, flex: 1, overflowY: "auto", minHeight: 0 } : { borderTop: `1px solid ${T.line}`, background: T.surface, padding: 16 }}>
-          {!wizardOpen ? (
-            <>
-              {exDone && workoutDone && (
-                <button onClick={() => { setShowMenu(true); setFinishConfirm(true); }} style={{ width: "100%", padding: "16px 0", borderRadius: 14, border: "none", background: T.green, color: T.bg, fontSize: 17, fontWeight: 700, letterSpacing: 0.3 }}>Finish workout</button>
-              )}
-            </>
-          ) : (
+        {wizardOpen && (
+        <div style={{ borderTop: `1px solid ${T.line}`, background: T.surface, padding: 16, flex: 1, overflowY: "auto", minHeight: 0 }}>
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                   <button onClick={() => { stashDraft(); setWizardOpen(false); setShowCalc(false); setEditIndex(null); }} aria-label="Back" title="Back (keeps what you've entered)" style={{ width: 32, height: 32, marginLeft: -6, borderRadius: 8, border: "none", background: "none", color: T.text, display: "flex", alignItems: "center", justifyContent: "center", padding: 0, flexShrink: 0 }}><IconChevronLeft size={20} /></button>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: T.text, whiteSpace: "nowrap" }}>{editIndex !== null ? `Editing set ${editIndex + 1}` : `Set ${setNum}`}</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: T.text, whiteSpace: "nowrap" }}>{editIndex !== null ? `Editing set ${setLabels(sets)[editIndex] || editIndex + 1}` : nextWarmupIndex != null ? `Warmup ${nextWarmupIndex + 1}` : `Set ${setNum}`}</div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, fontSize: 12.5, color: T.dim, whiteSpace: "nowrap" }}>
                   {restEndsAt !== null && (
@@ -4030,7 +4077,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                 const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", isWeight ? "." : "", "0", "⌫"];
                 return (
                   <div style={{ position: "fixed", inset: 0, background: "rgba(10,11,13,0.85)", zIndex: 70, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-                    <div style={{ width: "100%", maxWidth: 400, background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "16px 16px 0 0", padding: 16, boxSizing: "border-box" }}>
+                    <div style={{ width: "100%", maxWidth: 400, background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "16px 16px 0 0", padding: "16px 16px calc(16px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
                       <div style={{ fontSize: 11, color: T.dim, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>{isWeight ? `Weight (${unit})` : "Reps"}</div>
                       <div style={{ background: T.surface2, border: `1px solid ${T.accent}`, borderRadius: 10, color: T.text, fontFamily: "'Chakra Petch', sans-serif", fontSize: 30, fontWeight: 700, textAlign: "center", padding: "8px 0", marginBottom: 10 }}>
                         <span style={exactEntryFresh && exactEntryDraft ? { background: "rgba(196,163,90,0.35)", borderRadius: 4, padding: "0 4px" } : undefined}>{exactEntryDraft || "0"}</span>
@@ -4119,7 +4166,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                   </div>
                 </div>
               )}
-              <div style={{ position: "sticky", bottom: -16, margin: "14px -16px -16px", padding: "12px 16px 16px", background: T.surface, borderTop: `1px solid ${T.line}`, zIndex: 1 }}>
+              <div style={{ position: "sticky", bottom: -16, margin: "14px -16px -16px", padding: "12px 16px max(16px, env(safe-area-inset-bottom, 0px))", background: T.surface, borderTop: `1px solid ${T.line}`, zIndex: 1 }}>
               <div style={{ ...(highlightMissing.rir ? { background: "rgba(196,163,90,0.1)", borderRadius: 12, padding: 8, margin: "0 -8px" } : {}) }}>
                 <div style={{ fontSize: 12.5, color: highlightMissing.rir ? T.accent : T.dim, marginBottom: 6, fontWeight: highlightMissing.rir ? 700 : 400 }}>
                   Reps in reserve{highlightMissing.rir ? " — pick one" : ""}
@@ -4131,15 +4178,20 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                 </div>
               </div>
               <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+                {editIndex !== null && (
+                  <button onClick={() => { const at = editIndex; setWizardOpen(false); setShowCalc(false); setEditIndex(null); deleteLoggedSet(exIdx, at); }} style={{ flexShrink: 0, padding: "15px 18px", border: `1px solid ${T.danger}`, background: "none", color: T.danger, fontSize: 17, fontWeight: 600, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>Delete set</button>
+                )}
                 <button onClick={saveSet} style={{ flex: 1, padding: "15px 0", border: "none", background: T.accent, color: T.bg, fontSize: 17, fontWeight: 700, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>
                   {editIndex !== null ? "Save changes" : "Log set"}
                 </button>
               </div>
               </div>
             </div>
-          )}
         </div>
-          );
+        )}
+        {showBackOff && target && (() => {
+          const basis = backOffBasis();
+          return <BackOffSheet exerciseName={ex.short || ex.name} target={basis.target} planned={ex.planned} range={basis.range} unit={unit} step={basis.step} current={basis.current} onConfirm={confirmBackOff} onClose={() => setShowBackOff(false)} />;
         })()}
       </div>
       {groupSessionId && groupViewFor && (

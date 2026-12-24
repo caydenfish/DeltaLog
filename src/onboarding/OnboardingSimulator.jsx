@@ -23,7 +23,7 @@ export default function OnboardingSimulator({ user, profile, onClose }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 40, background: T.bg, display: "flex", justifyContent: "center", overflowY: "auto" }}>
-      <div style={{ width: "100%", maxWidth: 400, minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <div style={{ width: "100%", maxWidth: 400, minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
         <ScreenHeader title="Onboarding simulator" eyebrow="Admin" onBack={onClose} />
         <div style={{ padding: "4px 16px 32px", display: "flex", flexDirection: "column", gap: 20, flex: 1 }}>
           <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45, color: T.dim }}>Runs the exact screens a new signup sees, welcome through finish. Same components, so what you see here is what they get.</p>

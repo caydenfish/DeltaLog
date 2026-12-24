@@ -1062,15 +1062,15 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
 
   if (error) {
     return (
-      <div style={{ minHeight: "100vh", background: T.bg, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <div style={{ minHeight: "100dvh", background: T.bg, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
         <div style={{ color: T.danger, textAlign: "center", maxWidth: 320 }}>{error}</div>
       </div>
     );
   }
 
   const homePage = (
-    <div style={{ minHeight: "100vh", background: isDesktop ? T.bg : "#0A0B0D", display: "flex", justifyContent: "center" }}>
-      <style>{`@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Saira+Condensed:wght@500;600;700&family=Saira:wght@400;500;600;700&display=swap'); button { cursor: pointer; } .home-modules-desktop { column-count: 2; column-gap: 20px; } .home-modules-desktop > * { break-inside: avoid; }`}</style>
+    <div style={{ minHeight: "100dvh", background: isDesktop ? T.bg : "#0A0B0D", display: "flex", justifyContent: "center" }}>
+      <style>{`button { cursor: pointer; } .home-modules-desktop { column-count: 2; column-gap: 20px; } .home-modules-desktop > * { break-inside: avoid; }`}</style>
       <div style={{ width: "100%", maxWidth: isDesktop ? 1180 : 400, background: T.bg, height: "100dvh", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden" }}>
 
         {/* Header — a fixed flex sibling above the scrolling content, same pattern as the Start Workout bar below, rather than sticky positioning inside the scroll container (which never reliably stuck: the content div's ancestors only had minHeight set, so the whole page scrolled at the window level instead of the div clipping/scrolling internally). */}
@@ -1527,7 +1527,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
 
       {showMenu && (
         <div style={{ position: "fixed", inset: 0, background: T.bg, zIndex: 20, display: "flex", justifyContent: "center", overflowY: "auto" }}>
-          <div style={{ width: "100%", maxWidth: 400, minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+          <div style={{ width: "100%", maxWidth: 400, minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
             <ScreenHeader title="Settings" backLabel="Close" onBack={() => { setShowMenu(false); setSettingsQuery(""); }} />
 
             <div style={{ padding: "4px 16px 0" }}>
@@ -1781,7 +1781,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
       )}
       {showPreferencesScreen && (
         <div style={{ position: "fixed", inset: 0, background: T.bg, zIndex: 25, display: "flex", justifyContent: "center", overflowY: "auto" }}>
-          <div style={{ width: "100%", maxWidth: 400, minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+          <div style={{ width: "100%", maxWidth: 400, minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
             <ScreenHeader title="Preferences" eyebrow="Settings" onBack={() => setShowPreferencesScreen(false)} />
             <div style={{ padding: 16, flex: 1 }}>
               <Preferences user={user} value={preferencesValue} onChange={handlePreferencesChange} />
@@ -1901,7 +1901,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
       )}
       {showAnnouncements && (
         <div style={{ position: "fixed", inset: 0, background: T.bg, zIndex: 25, display: "flex", justifyContent: "center", overflowY: "auto" }}>
-          <div style={{ width: "100%", maxWidth: 400, minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+          <div style={{ width: "100%", maxWidth: 400, minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
             <div style={{ padding: "18px 16px 12px", borderBottom: `1px solid ${T.line}`, display: "grid", gridTemplateColumns: "auto 1fr auto", alignItems: "center", gap: 8 }}>
               <button onClick={() => setShowAnnouncements(false)} aria-label="Close" style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, padding: "4px 10px", fontSize: 13, borderRadius: BTN_RADIUS }}>‹</button>
               <div style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 22, fontWeight: 700, color: T.text, textAlign: "center" }}>ANNOUNCEMENTS</div>
@@ -1986,7 +1986,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
       )}
       {composeAnnouncement && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(10,11,13,0.8)", zIndex: 30, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-          <div style={{ width: "100%", maxWidth: 420, maxHeight: "88vh", overflowY: "auto", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", padding: 20, boxSizing: "border-box" }}>
+          <div style={{ width: "100%", maxWidth: 420, maxHeight: "88dvh", overflowY: "auto", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", padding: "20px 20px calc(20px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
             <div style={{ fontFamily: "'Saira Condensed', sans-serif", fontSize: 19, fontWeight: 700, color: T.text, marginBottom: 12 }}>
               {composeAnnouncement.id ? "Edit announcement" : "New announcement"}
             </div>

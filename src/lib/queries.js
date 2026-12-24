@@ -582,6 +582,7 @@ export async function hydrateExercise(userId, normalizedExercise) {
     savedRestSeconds: defaults.rest_seconds,
     savedWarmupRestSeconds: defaults.warmup_rest_seconds,
     savedIdeology: defaults.ideology || null,
+    savedDeload: defaults.deload || null,
   };
 }
 
@@ -1203,14 +1204,32 @@ export async function deleteFeedback(id) {
 // Gets/sets persisted notes + setup fields for an exercise, replacing
 // the in-memory `exerciseMeta` state.
 export async function fetchExerciseDefaults(userId, exerciseId) {
-  const { data, error } = await supabase
+  const cols = "setup, notes, rest_seconds, warmup_rest_seconds, ideology";
+  const run = (c) => supabase
     .from("exercise_defaults")
-    .select("setup, notes, rest_seconds, warmup_rest_seconds, ideology")
+    .select(c)
     .eq("user_id", userId)
     .eq("exercise_id", exerciseId)
     .maybeSingle();
+  let { data, error } = await run(`${cols}, deload`);
+  // migration_079 not run yet: carry on without the column rather than
+  // blocking every exercise from loading.
+  if (error && isMissingDeload(error)) ({ data, error } = await run(cols));
   if (error) throw error;
-  return data || { setup: {}, notes: "", rest_seconds: null, warmup_rest_seconds: null, ideology: null };
+  return data || { setup: {}, notes: "", rest_seconds: null, warmup_rest_seconds: null, ideology: null, deload: null };
+}
+
+function isMissingDeload(error) {
+  return /deload/.test(`${error?.message || ""} ${error?.details || ""} ${error?.hint || ""}`);
+}
+
+// Saves the "Back off this exercise" record (lib/deload.js) without
+// touching notes, setup or rest times on the same row.
+export async function saveExerciseDeload(userId, exerciseId, deload) {
+  const { error } = await supabase
+    .from("exercise_defaults")
+    .upsert({ user_id: userId, exercise_id: exerciseId, deload });
+  if (error) throw error;
 }
 
 export async function saveExerciseDefaults(userId, exerciseId, setup, notes, restSeconds, warmupRestSeconds, ideology) {

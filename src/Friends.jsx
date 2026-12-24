@@ -202,7 +202,7 @@ export default function Friends({ user, onClose }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, background: T.bg, zIndex: 25, display: "flex", justifyContent: "center", overflowY: "auto" }}>
-      <div style={{ width: "100%", maxWidth: 400, minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <div style={{ width: "100%", maxWidth: 400, minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
         <ScreenHeader title="Friends" eyebrow="Settings" onBack={onClose} />
         <div style={{ padding: "4px 16px 32px", display: "flex", flexDirection: "column", gap: 20 }}>
 

@@ -45,7 +45,7 @@ export default function FeedbackModal({ user, context, fixedType, onClose }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(10,11,13,0.75)", zIndex: 60, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-      <div style={{ width: "100%", maxWidth: 400, background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", padding: 20, boxSizing: "border-box" }}>
+      <div style={{ width: "100%", maxWidth: 400, background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", padding: "20px 20px calc(20px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
         {status === "sent" ? (
           <div style={{ textAlign: "center", padding: "12px 0" }}>
             <div style={{ color: T.green, fontSize: 16, fontWeight: 700, marginBottom: 6 }}>Thanks — sent</div>

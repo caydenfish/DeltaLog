@@ -58,7 +58,7 @@ function ToggleSwitch({ checked, onChange, ariaLabel }) {
 function SubScreen({ title, eyebrow, onBack, children, layer = 0 }) {
   return (
     <div style={{ position: "fixed", inset: 0, background: T.bg, zIndex: 40 + layer, display: "flex", justifyContent: "center", overflowY: "auto" }}>
-      <div style={{ width: "100%", maxWidth: 420, minHeight: "100vh", display: "flex", flexDirection: "column", boxSizing: "border-box" }}>
+      <div style={{ width: "100%", maxWidth: 420, minHeight: "100dvh", display: "flex", flexDirection: "column", boxSizing: "border-box" }}>
         <ScreenHeader title={title} eyebrow={eyebrow} onBack={onBack} />
         <div style={{ padding: "4px 16px 16px", flex: 1, boxSizing: "border-box" }}>
           {children}

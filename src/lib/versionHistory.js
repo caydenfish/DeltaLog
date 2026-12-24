@@ -5,6 +5,19 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.33.0",
+    date: "2026-12-24",
+    items: [
+      "Back off this exercise. New src/lib/deload.js (pure logic) and src/BackOffSheet.jsx; stored as exercise_defaults.deload (migration_079). Reasons: heavy = reset to the most recent evidence (today's last working set, else last session's best), rounded down, at least one step below, older sessions ignored via ignoreBefore, over once a session is finished on it. worn = same weight, half the sets (rounded up), reps -4, ends itself after 7 days. form = 90% weight, top of the rep range, until ended. pain = weight chosen by the person, never raised, until ended. targetFor() returns the backed-off target while one is active; plannedOf(ex) replaces ex.planned everywhere 'is this done' is asked, so the stored plan stays intact.",
+      "Averages skip sessions done during worn/form back-offs (sessionsForTarget, by completed_at window). Pain sessions still count, so the weight climbs back instead of jumping. Finish summary shows 'backing off' instead of a negative e1RM delta. fetchExerciseDefaults falls back if migration_079 hasn't been run.",
+      "Set logger layout. Target + focus in one 44px bar; setup + notes in one 36px line opening one panel (old _machineNotes values fold into the exercise note on load, labelled by machine). Header is about 75px shorter. The target box's info icon used to wrap to a second line and stretch the row.",
+      "Set rows are measured (ResizeObserver) so 6 fill the list exactly, clamped 44-92px, text scales with row height. Planned sets show as placeholder rows. Rest timer, Next exercise and Finish workout share one fixed-height footer so rows never resize mid-workout; toasts float over the list. Volume moved beside Today; the best-e1RM footer line is gone (each set shows its own).",
+      "Delete sets mode and Copy last session removed. Delete set lives in the edit screen with a 6s Undo, which rewrites the shifted slots through the outbox. shiftQueuedSets() keeps queued offline writes aligned after a delete.",
+      "iPhone. Fonts bundled in src/fonts (latin woff2, 160 KB) and precached; the Google stylesheet was a network dependency re-imported by every workout view, and the wider fallback font is what wrapped labels. index.html resets Safari's control defaults (11px, blue labels, input padding, per WebKit's html.css) to Chrome's values, adds text-size-adjust, touch-action: manipulation, no text selection on controls. All vh units are now dvh. Bottom sheets, set entry and the rest bar respect the home indicator.",
+      "Orientation. Android follows the manifest. iOS has no orientation lock for web apps (manifest orientation ignored, screen.orientation.lock unsupported), so html.is-iphone shows a turn-upright cover in landscape. A true lock needs the native app.",
+    ],
+  },
+  {
     version: "1.32.0",
     date: "2026-12-24",
     items: [

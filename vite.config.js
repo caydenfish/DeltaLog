@@ -44,7 +44,7 @@ export default defineConfig({
       },
       workbox: {
         // Precache the app shell so it opens even with zero signal at the gym.
-        globPatterns: ["**/*.{js,css,html,ico,png,svg}"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
         // The main bundle crossed Workbox's 2 MiB default in v1.17.0.
         // Anything over the limit is silently left out of the precache,
         // which would mean the app can't open offline at the gym, so the

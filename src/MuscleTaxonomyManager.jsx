@@ -161,7 +161,7 @@ export default function MuscleTaxonomyManager({ muscleGroups, muscleDetailed, ta
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(10,11,13,0.9)", zIndex: 70, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-      <div style={{ width: "100%", maxWidth: 460, maxHeight: "92vh", overflowY: "auto", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", padding: 20, boxSizing: "border-box" }}>
+      <div style={{ width: "100%", maxWidth: 460, maxHeight: "92dvh", overflowY: "auto", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", padding: 20, boxSizing: "border-box" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
           <div style={{ fontFamily: "'Saira Condensed', sans-serif", fontSize: 18, fontWeight: 700, color: T.text }}>Muscle taxonomy</div>
           <button onClick={onClose} aria-label="Close" style={smallBtn}>Done</button>

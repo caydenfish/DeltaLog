@@ -1,0 +1,17 @@
+/* App fonts, bundled with the app (v1.33.0) instead of loaded from Google
+   Fonts. The Google stylesheet was fetched over the network and re-imported
+   by every workout screen, so iPhones (which clear cross-site caches for
+   home-screen apps far more often than Android) kept falling back to a much
+   wider system font: labels wrapped, buttons grew, text flickered between
+   screens. Local files are precached by the service worker and work with no
+   signal. Latin subset, SIL Open Font License (see THIRD_PARTY_NOTICES.md). */
+@font-face { font-family: 'Saira'; font-style: normal; font-weight: 400; font-display: swap; src: url('./saira-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Saira'; font-style: normal; font-weight: 500; font-display: swap; src: url('./saira-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Saira'; font-style: normal; font-weight: 600; font-display: swap; src: url('./saira-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Saira'; font-style: normal; font-weight: 700; font-display: swap; src: url('./saira-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Saira Condensed'; font-style: normal; font-weight: 500; font-display: swap; src: url('./saira-condensed-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Saira Condensed'; font-style: normal; font-weight: 600; font-display: swap; src: url('./saira-condensed-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Saira Condensed'; font-style: normal; font-weight: 700; font-display: swap; src: url('./saira-condensed-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-style: normal; font-weight: 500; font-display: swap; src: url('./chakra-petch-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-style: normal; font-weight: 600; font-display: swap; src: url('./chakra-petch-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-style: normal; font-weight: 700; font-display: swap; src: url('./chakra-petch-latin-700-normal.woff2') format('woff2'); }

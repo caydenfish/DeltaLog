@@ -181,6 +181,10 @@ const SECTIONS = [
         body: "An optional progression model: your next target nudges up or down based on how many reps you had in reserve last time versus what was expected. Highest ceiling of the three, but only as good as how honestly RIR gets logged — offered as a choice, not a default.",
       },
       {
+        term: "Back Off This Exercise",
+        body: "A deliberate step down on one lift, without touching the rest of your workout. Tap the target to find it. Too heavy restarts you from what you can do now. Worn down keeps the weight and halves the sets for a week. Form goes about 10% lighter until you end it. If something hurts, you pick the weight. Backing off for a short time won't cost you muscle, but there's no good evidence it speeds up gains either, and nobody has tested it on a single exercise, so how far to cut is our judgment.",
+      },
+      {
         term: "Deload Week",
         body: "The scheduled final week of a program block: volume and intensity are cut on purpose so you recover before starting the next one. Not optional — it's baked into every block's duration.",
       },
@@ -240,7 +244,7 @@ export default function FAQ({ onClose }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, background: T.bg, zIndex: 30, display: "flex", justifyContent: "center", overflowY: "auto" }}>
-      <div style={{ width: "100%", maxWidth: 400, minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <div style={{ width: "100%", maxWidth: 400, minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
         <div style={{ padding: "18px 16px 12px", borderBottom: `1px solid ${T.line}`, display: "grid", gridTemplateColumns: "auto 1fr auto", alignItems: "center", gap: 8, position: "sticky", top: 0, background: T.bg, zIndex: 1 }}>
           <button onClick={onClose} aria-label="Close" style={{ background: "none", border: `1px solid ${T.line}`, color: T.dim, padding: "4px 10px", fontSize: 13, borderRadius: BTN_RADIUS }}>‹</button>
           <div style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 24, fontWeight: 700, color: T.text, textAlign: "center" }}>FAQ & GLOSSARY</div>

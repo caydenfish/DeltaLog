@@ -52,6 +52,13 @@ export function dropQueuedSet(weId, setNumber) {
   write(read().filter((x) => !(x.weId === weId && x.setNumber === setNumber)));
 }
 
+// After a set is deleted every later set moves up one, on screen and in
+// the database. Queued writes for those later sets have to move with them
+// or they'd land in the wrong slot.
+export function shiftQueuedSets(weId, deletedSetNumber) {
+  write(read().map((x) => (x.weId === weId && x.setNumber > deletedSetNumber ? { ...x, setNumber: x.setNumber - 1 } : x)));
+}
+
 export function pendingSetWrites() {
   return read();
 }

@@ -987,7 +987,7 @@ export default function WorkoutHistory({ wide = false, history, initialWorkoutId
   return (
     <div ref={scrollRef} style={{ position: "fixed", inset: 0, background: T.bg, zIndex: 30, display: "flex", justifyContent: "center", overflowY: "auto" }}>
       <style>{`button { cursor: pointer; }`}</style>
-      <div style={{ width: "100%", maxWidth: wide ? 1180 : 400, minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <div style={{ width: "100%", maxWidth: wide ? 1180 : 400, minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
         <div style={{ padding: "18px 16px 12px", borderBottom: `1px solid ${T.line}`, display: "grid", gridTemplateColumns: "auto 1fr auto", alignItems: "center", gap: 8, position: "sticky", top: 0, background: T.bg, zIndex: 1 }}>
           {selectMode ? (
             <button onClick={exitSelectMode} aria-label="Cancel" style={smallBtn}>Cancel</button>
@@ -1027,7 +1027,7 @@ export default function WorkoutHistory({ wide = false, history, initialWorkoutId
 
         {wide ? (
           <div style={{ display: "flex", alignItems: "flex-start", flex: 1 }}>
-            <div style={{ width: 360, flexShrink: 0, position: "sticky", top: 61, maxHeight: "calc(100vh - 61px)", overflowY: "auto", borderRight: `1px solid ${T.line}`, display: "flex", flexDirection: "column" }}>
+            <div style={{ width: 360, flexShrink: 0, position: "sticky", top: 61, maxHeight: "calc(100dvh - 61px)", overflowY: "auto", borderRight: `1px solid ${T.line}`, display: "flex", flexDirection: "column" }}>
           <div style={{ padding: 16, paddingBottom: selectMode ? 90 : 16, flex: 1 }}>
             {sorted.length === 0 && (
               <div style={{ color: T.dim, fontSize: 13, textAlign: "center", padding: "24px 20px", border: `1px dashed ${T.line}`, borderRadius: 12 }}>

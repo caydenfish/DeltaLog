@@ -615,7 +615,7 @@ export default function ExercisePicker({ list, search, onSearchChange, muscleFil
         <LayoutToggle layout={layout} onChange={setLayout} />
       </div>
       {filtersPanel}
-      <div style={fillHeight ? { flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" } : { maxHeight: "52vh", overflowY: "auto", display: "flex", flexDirection: "column" }}>
+      <div style={fillHeight ? { flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" } : { maxHeight: "52dvh", overflowY: "auto", display: "flex", flexDirection: "column" }}>
         {body}
         {footer && <div style={{ marginTop: 8 }}>{footer}</div>}
       </div>

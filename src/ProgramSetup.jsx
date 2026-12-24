@@ -504,7 +504,7 @@ export default function ProgramSetup({ user, onClose, onCreated }) {
         const replaceCandidates = filterLibrary(library, { ...filters, exclude: pickedNames });
         return (
           <div style={{ position: "fixed", inset: 0, background: "rgba(10,11,13,0.75)", zIndex: 2100, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-            <div style={{ width: "100%", maxWidth: 400, maxHeight: "85vh", display: "flex", flexDirection: "column", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0" }}>
+            <div style={{ width: "100%", maxWidth: 400, maxHeight: "85dvh", display: "flex", flexDirection: "column", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0" }}>
               <div style={{ padding: "16px 16px 10px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 20, fontWeight: 700, color: T.text }}>
                   Replace {replacingExercise?.short || replacingExercise?.name || "exercise"}

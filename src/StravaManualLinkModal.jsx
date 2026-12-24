@@ -65,7 +65,7 @@ export default function StravaManualLinkModal({ workoutId, onClose, onLinked, on
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(10,11,13,0.75)", zIndex: 60, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-      <div style={{ width: "100%", maxWidth: 400, maxHeight: "80vh", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", display: "flex", flexDirection: "column" }}>
+      <div style={{ width: "100%", maxWidth: 400, maxHeight: "80dvh", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", display: "flex", flexDirection: "column" }}>
         <div style={{ padding: "16px 16px 10px", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: `1px solid ${T.line}` }}>
           <div>
             <div style={{ color: T.text, fontSize: 16, fontWeight: 700 }}>Link to Strava</div>

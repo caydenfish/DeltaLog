@@ -36,7 +36,7 @@ export default function SharedWorkoutView({ code, onDone }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, background: T.bg, overflowY: "auto", display: "flex", justifyContent: "center" }}>
-      <div style={{ width: "100%", maxWidth: 420, minHeight: "100vh", display: "flex", flexDirection: "column", padding: "24px 16px 40px" }}>
+      <div style={{ width: "100%", maxWidth: 420, minHeight: "100dvh", display: "flex", flexDirection: "column", padding: "24px 16px 40px" }}>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, marginBottom: 20 }}>
           <Logo size={44} />
           <Wordmark size={20} />

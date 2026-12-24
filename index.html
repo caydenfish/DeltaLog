@@ -18,15 +18,60 @@
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="628" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Saira+Condensed:wght@500;600;700&family=Saira:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <style>
       /* Browsers don't let form controls inherit font-family by default —
          without this, every button/input/select/textarea in the app
          renders in the OS default font instead of the app font. */
       button, input, select, textarea, optgroup, option {
         font-family: inherit;
+      }
+      /* iPhone parity (v1.33.0). Safari's built-in styles for controls differ
+         from Chrome's: 11px text instead of 13.33px, blue labels, extra
+         input padding, a grey border on read-only fields. Anything the app
+         doesn't set itself fell through to those. These match Chrome's
+         values so an iPhone draws the same thing a Galaxy does. */
+      button, input, select, textarea {
+        font-size: 13.3333px;
+      }
+      button {
+        -webkit-appearance: none;
+        appearance: none;
+        color: inherit;
+        padding: 1px 6px;
+        border-radius: 0;
+      }
+      input:not([type]), input[type="text"], input[type="number"], input[type="email"],
+      input[type="password"], input[type="search"], input[type="tel"], input[type="url"], textarea {
+        -webkit-appearance: none;
+        appearance: none;
+        border-radius: 0;
+      }
+      input:not([type]), input[type="text"], input[type="number"], input[type="email"],
+      input[type="password"], input[type="search"], input[type="tel"], input[type="url"] {
+        padding: 1px 2px;
+      }
+      textarea {
+        padding: 2px;
+      }
+      input:disabled, textarea:disabled {
+        opacity: 1;
+      }
+      /* Safari enlarges text by itself when the phone turns sideways. */
+      html {
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+      }
+      /* Two quick taps on +/- zoomed the page on iPhone (Safari ignores
+         maximum-scale for that). Drag handles set their own touch-action
+         inline, which still wins. */
+      * {
+        touch-action: manipulation;
+      }
+      /* Press-and-hold on a control should act, not select its label. */
+      button, [role="button"], nav {
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
       }
       /* Kills the blue/gray tap-highlight box mobile browsers flash on
          any tap, and the focus ring browsers leave on a button after
@@ -68,6 +113,40 @@
       input[type="date"]::-webkit-date-and-time-value {
         text-align: left;
       }
+      /* Upright only. Android obeys the manifest's orientation: portrait.
+         iOS ignores it and has no orientation lock for web apps, so on
+         iPhone a sideways screen is covered until it's turned back. The
+         class is set below, on iPhones only: Android keyboards can make a
+         portrait page briefly report landscape. */
+      #turn-upright {
+        display: none;
+      }
+      @media (orientation: landscape) and (max-height: 520px) {
+        html.is-iphone #turn-upright {
+          display: flex;
+          position: fixed;
+          inset: 0;
+          z-index: 2147483000;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          padding: 24px;
+          box-sizing: border-box;
+          background: inherit;
+          color: #8F949C;
+          text-align: center;
+          font-size: 14px;
+          line-height: 1.5;
+        }
+      }
+      #turn-upright b {
+        color: #E6E3D9;
+        font-family: 'Chakra Petch', sans-serif;
+        font-size: 22px;
+      }
+      .is-light #turn-upright { color: #4F5257; }
+      .is-light #turn-upright b { color: #15171B; }
     </style>
     <title>DeltaLog</title>
     <script>
@@ -135,9 +214,11 @@
       (function () {
         try {
           // Keep in sync with THEMES[].preview.bg in src/lib/theme.js.
+          if (/iPhone|iPod/.test(navigator.userAgent)) document.documentElement.classList.add("is-iphone");
           var bg = { chalk: "#D9D5CA", light: "#D9D5CA", legacy: "#101216" }[localStorage.getItem("dl_theme")];
           if (bg) {
             document.body.style.background = bg;
+            if (bg === "#D9D5CA") document.documentElement.classList.add("is-light");
             var m = document.querySelector('meta[name="theme-color"]');
             if (m) m.setAttribute("content", bg);
           }
@@ -145,6 +226,11 @@
       })();
     </script>
     <div id="root" data-html2canvas-ignore="true"></div>
+    <div id="turn-upright" role="status" data-html2canvas-ignore="true">
+      <b>Turn your phone upright</b>
+      <span>Your workout and rest timer are still running.</span>
+      <span>To stop this for good, turn on Portrait Orientation Lock in Control Center.</span>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

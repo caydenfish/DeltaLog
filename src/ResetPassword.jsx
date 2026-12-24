@@ -55,7 +55,7 @@ export default function ResetPassword({ onDone }) {
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: T.bg, display: "flex", flexDirection: "column", alignItems: "center", padding: 24, boxSizing: "border-box" }}>
+    <div style={{ minHeight: "100dvh", background: T.bg, display: "flex", flexDirection: "column", alignItems: "center", padding: 24, boxSizing: "border-box" }}>
       <div style={{ marginTop: 60, marginBottom: 24 }}>
         <Logo size={72} />
       </div>

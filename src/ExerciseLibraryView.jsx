@@ -554,7 +554,7 @@ export default function ExerciseLibraryView({ muscleNameMode, onClose, isAdmin, 
 
   return (
     <div style={{ position: "fixed", inset: 0, background: T.bg, zIndex: 30, display: "flex", justifyContent: "center", overflowY: "auto" }}>
-      <div style={{ width: "100%", maxWidth: 420, minHeight: "100vh", display: "flex", flexDirection: "column", boxSizing: "border-box" }}>
+      <div style={{ width: "100%", maxWidth: 420, minHeight: "100dvh", display: "flex", flexDirection: "column", boxSizing: "border-box" }}>
         <div style={{ padding: "18px 16px 12px", borderBottom: `1px solid ${T.line}`, display: "grid", gridTemplateColumns: "auto 1fr auto", alignItems: "center", gap: 8, position: "sticky", top: 0, background: T.bg, zIndex: 1 }}>
           <button onClick={onClose} aria-label="Close" style={smallBtn}>&#8249;</button>
           <div style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 20, fontWeight: 700, color: T.text, textAlign: "center" }}>EXERCISE LIBRARY</div>
@@ -660,7 +660,7 @@ export default function ExerciseLibraryView({ muscleNameMode, onClose, isAdmin, 
 
       {selected && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(10,11,13,0.8)", zIndex: 60, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-          <div style={{ width: "100%", maxWidth: 420, maxHeight: "85vh", overflowY: "auto", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", boxSizing: "border-box" }}>
+          <div style={{ width: "100%", maxWidth: 420, maxHeight: "85dvh", overflowY: "auto", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", boxSizing: "border-box" }}>
             <div style={{ position: "sticky", top: 0, background: T.bg, borderBottom: `1px solid ${T.line}`, padding: "14px 16px", display: "flex", alignItems: "center", gap: 10, zIndex: 1 }}>
               <button onClick={() => setSelected(null)} aria-label="Back" style={smallBtn}>&#8249;</button>
               <div style={{ flex: 1, minWidth: 0, fontFamily: "'Saira Condensed', sans-serif", fontSize: 17, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -700,7 +700,7 @@ export default function ExerciseLibraryView({ muscleNameMode, onClose, isAdmin, 
 
       {isAdmin && editingExercise && draft && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(10,11,13,0.8)", zIndex: 60, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-          <div style={{ width: "100%", maxWidth: 420, maxHeight: "88vh", overflowY: "auto", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", padding: 20, boxSizing: "border-box" }}>
+          <div style={{ width: "100%", maxWidth: 420, maxHeight: "88dvh", overflowY: "auto", background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: "20px 20px 0 0", padding: "20px 20px calc(20px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
             <div style={{ fontFamily: "'Saira Condensed', sans-serif", fontSize: 18, fontWeight: 700, color: T.text, marginBottom: 4 }}>Edit exercise</div>
             <div style={{ color: T.dim, fontSize: 12, marginBottom: 16 }}>Changes here affect every user immediately.</div>
 

@@ -9,6 +9,16 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.33.0": {
+    title: "A sleeker logger",
+    items: [
+      "Back off one exercise without losing your place: tap the target, choose why (too heavy, worn down, form or pain), and see the new weight, reps and sets before you confirm.",
+      "Sets now size themselves to your screen so six fit exactly, with bigger numbers on bigger phones.",
+      "Target and training focus share one slim bar, and machine setup and notes are now one spot.",
+      "Deleting a set: tap it, tap Delete set. Undo if you didn't mean it.",
+      "iPhone: sharper text and spacing, no accidental zooming, and no sideways layouts.",
+    ],
+  },
   "1.32.0": {
     title: "Smarter targets",
     items: [
