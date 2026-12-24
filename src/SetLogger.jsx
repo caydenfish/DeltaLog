@@ -14,6 +14,7 @@ import { saveSessionState, loadSessionState, clearSessionState } from "./lib/ses
 import { queueSetWrite, dropQueuedSet, shiftQueuedSets, flushPendingSets } from "./lib/setOutbox";
 import { IDEOLOGIES } from "./lib/ideologies";
 import { smoothedE1RM } from "./lib/programEngine";
+import { nextSetTarget, repsAt } from "./lib/nextSet";
 import { activeDeload, deloadReason, deloadSets, deloadTarget, endDeload, isDeloadSession, sessionsForTarget, startDeload } from "./lib/deload";
 import { rangeForSet, isRangeChange, sanitizeScheme, resizeScheme, formatRange } from "./lib/repScheme";
 import RepSchemeEditor from "./RepSchemeEditor";
@@ -196,17 +197,24 @@ function exerciseStep(ex, unit, todaysWorkingSets = []) {
 // weight down to what that set says you can do for the target reps,
 // putting the next set back inside the range. Applies under every
 // target method, since double progression otherwise holds weight flat.
+// Since v1.33.2 it also fires before a miss: when the last set was close
+// to failure and normal fatigue would push this one under the range
+// (lib/nextSet.js).
 function applyBackoffAdjustment(base, ex, range, unit, todaysWorkingSets, setIdx, step) {
   if (!base || todaysWorkingSets.length === 0) return base;
   const latest = todaysWorkingSets[todaysWorkingSets.length - 1];
   const rangeChange = isRangeChange(ex.repScheme, setIdx, range);
+  const next = nextSetTarget(todaysWorkingSets, range, step, restSecondsOf(ex));
+  if (!next) return base;
   const missedRange = latest.reps < range.low;
-  if (!rangeChange && !missedRange) return base;
-  const todayE1RM = e1RM(latest.weight, latest.reps, latest.rir ?? 2);
-  if (!(todayE1RM > 0)) return base;
-  const adjusted = Math.max(0, roundToStep(weightForReps(todayE1RM, base.reps), step));
-  if (adjusted >= base.weight) return { ...base, backoffChecked: true };
-  return { ...base, weight: adjusted, backoff: { from: base.weight, source: latest, e1rm: Math.round(todayE1RM), reason: rangeChange ? "range" : "missed" } };
+  const willMiss = repsAt(next.oneRM, base.weight) < range.low;
+  if (!rangeChange && !missedRange && !willMiss) return base;
+  if (next.weight >= base.weight) return { ...base, backoffChecked: true };
+  return { ...base, weight: next.weight, reps: next.reps, next, backoff: { from: base.weight, source: latest, e1rm: Math.round(next.lastE1RM), reason: rangeChange ? "range" : missedRange ? "missed" : "fatigue" } };
+}
+
+function restSecondsOf(ex) {
+  return ex.restSeconds || getPrefs().restSeconds;
 }
 
 // Groups ex.recentSets (trailing 30 days) back into sessions, newest
@@ -263,6 +271,11 @@ function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, s
     }
     // Scheme set with no matching set last session: fall through to the
     // e1RM path below.
+  }
+
+  if (method === "rir_autoregulation") {
+    const next = nextSetTarget(todaysWorkingSets, range, step, restSecondsOf(ex));
+    if (next) return { weight: next.weight, reps: next.reps, anchored: true, baseE1RM: Math.round(next.oneRM), source: next.last, fromToday: true, sessionsAveraged: 0, method, next };
   }
 
   const reps = Math.round((low + high) / 2);
@@ -424,6 +437,36 @@ function diffLabel(diff) {
 // sets so far): total working volume and the best e1RM -- warmups
 // excluded from both, same convention the rest of the app (bestE1RM,
 // workoutDone, etc.) already uses for "real" session numbers.
+// Lines today up against last session by kind: warmup 1 with warmup 1,
+// working set 1 with working set 1. Never by position, or one extra warmup
+// today pushes every working set onto the wrong partner. Rows are today's
+// logged sets, then what's left of the plan (always at least the next
+// one), then any further working sets done last time. `cutShort` leaves
+// those last ones off.
+function pairRows(sets, lastWeek, plannedWarmup, planned, cutShort) {
+  const lastWarm = lastWeek.filter((s) => s.isWarmup);
+  const lastWork = lastWeek.filter((s) => !s.isWarmup);
+  const worked = sets.filter((s) => !s.isWarmup).length;
+  // Same rule logSet uses to tag a new set as a warmup.
+  const warmLeft = Math.max(0, plannedWarmup - sets.length);
+  const workLeft = Math.max(warmLeft > 0 ? 0 : 1, planned - worked, cutShort ? 0 : lastWork.length - worked);
+  const rows = [
+    ...sets.map((s) => ({ today: s, isWarmup: !!s.isWarmup })),
+    ...Array.from({ length: warmLeft }, () => ({ today: null, isWarmup: true })),
+    ...Array.from({ length: workLeft }, () => ({ today: null, isWarmup: false })),
+  ];
+  const labels = setLabels(rows);
+  let warm = 0;
+  let work = 0;
+  return rows.map((row, i) => ({ ...row, label: labels[i], last: (row.isWarmup ? lastWarm[warm++] : lastWork[work++]) || null }));
+}
+
+// Plain-language version of the fatigue step, for the target panel.
+function fatigueNote(next) {
+  if (!(next.drop > 0)) return "You had reps left, so nothing comes off for fatigue.";
+  return `That set was at or near failure, so this expects about ${Math.max(1, Math.round(next.drop * 100))}% less this time, ${next.measured > 0 ? "blending how much you've dropped off today with the research" : "based on the research until you've logged more sets"}. In trained-to-failure sets, taking 5-10% off each set kept most sets at 8-12 reps. How we adjust that for your rest time and effort is our judgment.`;
+}
+
 function sessionStats(setsList) {
   const working = (setsList || []).filter((s) => !s.isWarmup);
   const totalVolume = Math.round(working.reduce((v, s) => v + s.weight * s.reps, 0));
@@ -2288,8 +2331,10 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
       restNoticeRef.current = { title: `Rest's up: set ${nextSetNum} is ready`, body: `Next: ${ex.short || ex.name}, set ${nextSetNum}` };
       setRestEndsAt(Date.now() + restMs);
     }
-    if (!backedOff && nextSets.length === planned && lastWeek.length >= planned && r >= lastWeek[planned - 1].reps + 2) {
-      note(`Final set beat last session by ${r - lastWeek[planned - 1].reps} reps. Do it again next workout and the target moves up.`, "progress", 5000);
+    // Working sets only, and not for extra reps at a lighter weight.
+    const lastFinal = lastWeek.filter((x) => !x.isWarmup)[planned - 1];
+    if (!backedOff && !isWarmup && nextSets.filter((x) => !x.isWarmup).length === planned && lastFinal && w >= lastFinal.weight && r >= lastFinal.reps + 2) {
+      note(`Final set beat last session by ${r - lastFinal.reps} reps. Do it again next workout and the target moves up.`, "progress", 5000);
     }
     // A failed write goes to the durable outbox instead of being dropped
     // (v1.23.0); it replays on reconnect, app focus and next launch.
@@ -3612,7 +3657,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
             <button onClick={() => setShowJump(true)} aria-label={`${ex.name}. Show all exercises`} style={{ flex: 1, minWidth: 0, background: "none", border: "none", padding: 0, textAlign: "center", color: T.text }}>
               <FitTitle text={ex.name} max={24} min={15} style={{ fontFamily: "'Saira Condensed', sans-serif", fontWeight: 700, letterSpacing: 0.3, color: T.text }} />
               <div style={{ color: T.dim, fontSize: 12, marginTop: 3 }}>
-                {exIdx + 1} of {workout.length} · {exDone ? `${sets.filter((x) => !x.isWarmup).length}/${planned} sets done` : `set ${setNum} of ${planned}`} <span style={{ color: T.accent }}>▾</span>
+                Exercise {exIdx + 1} of {workout.length} · {exDone ? `${sets.filter((x) => !x.isWarmup).length}/${planned} sets done` : `set ${setNum} of ${planned}`} <span style={{ color: T.accent }}>▾</span>
               </div>
             </button>
             <button onClick={() => goTo(exIdx + 1)} style={arrowBtn(exIdx === workout.length - 1)} aria-label="Next exercise">›</button>
@@ -3672,15 +3717,17 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
               ) : target.fromProgram ? (
                 <><b style={{ color: T.text }}>Program coach:</b> {target.reasonText}</>
               ) : target.backoff ? (
-                target.backoff.reason === "missed" ? (
+                target.backoff.reason === "fatigue" ? (
+                <><b style={{ color: T.text }}>Adjusted for today.</b> {fatigueNote(target.next)} At {target.backoff.from} {unit} you'd likely fall under {formatRange(setRange)} reps, so this set comes down to <b style={{ color: T.text }}>{target.weight} {unit}</b>.</>
+                ) : target.backoff.reason === "missed" ? (
                 <><b style={{ color: T.text }}>Adjusted for today.</b> Your last set ({target.backoff.source.weight} {unit} x {target.backoff.source.reps} @ RIR {target.backoff.source.rir ?? "?"}) came in under the {formatRange(setRange)} range, which puts your estimated 1RM at {target.backoff.e1rm} {unit} right now. This set comes down from {target.backoff.from} to <b style={{ color: T.text }}>{target.weight} {unit}</b> to get you back into the range.</>
                 ) : (
                 <><b style={{ color: T.text }}>Adjusted for today.</b> Set {setNum} moves to a {formatRange(setRange)} rep target. Your normal suggestion would be {target.backoff.from} {unit}, but your last set today ({target.backoff.source.weight} {unit} x {target.backoff.source.reps} @ RIR {target.backoff.source.rir ?? "?"}) puts your estimated 1RM at {target.backoff.e1rm} {unit} right now, so this set comes down to <b style={{ color: T.text }}>{target.weight} {unit}</b> for {target.reps} reps.</>
                 )
               ) : target.perSet ? (
                 <>Double progression for set {setNum}: last session you did {target.source.weight} {unit} x {target.source.reps} on this set. {target.source.reps >= setRange.high ? "You hit the top of the range, so the weight goes up and reps reset." : `Same weight, aim for ${setRange.high} reps.`}</>
-              ) : target.anchored && target.fromToday ? (
-                <>Updated from what you just logged today: {target.source.weight} {unit} x {target.source.reps} @ RIR {target.source.rir}, estimated 1RM <b style={{ color: T.text }}>{target.baseE1RM} {unit}</b>. Scaled to {rangeLabel} using {target.reps} reps.</>
+              ) : target.anchored && target.fromToday && target.next ? (
+                <>Your last set, {target.source.weight} {unit} x {target.source.reps} @ RIR {target.source.rir ?? "?"}, puts your estimated 1RM at {Math.round(target.next.lastE1RM)} {unit}. {fatigueNote(target.next)} That makes <b style={{ color: T.text }}>{target.weight} {unit} x {target.reps}</b> the best fit for {rangeLabel}.</>
               ) : target.anchored && target.sessionsAveraged > 1 ? (
                 <>Averaged from your last {target.sessionsAveraged} sessions, newest counting most: estimated 1RM <b style={{ color: T.text }}>{target.baseE1RM} {unit}</b>. Best set last time was {target.source.weight} {unit} x {target.source.reps} @ RIR {target.source.rir ?? "?"}. One great or rough day won't swing it, since even tested maxes vary about 4% between attempts (Grgic et al. 2020). Scaled to {rangeLabel} using {target.reps} reps.</>
               ) : target.anchored ? (
@@ -3835,16 +3882,10 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
         {!wizardOpen && (
         <div key={exIdx} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ flex: 1, padding: "6px 16px 0", animation: "slideIn 0.18s ease", display: "flex", flexDirection: "column", minHeight: 0 }}>
           {(() => {
-            // One list of paired rows (see PairedSetRow): row i is last
-            // session's set i beside today's set i. Today always carries one
-            // extra "next" slot; rows run to whichever is longest of today,
-            // last session and today's plan. While worn down, last session's
-            // extra sets are left off so the shorter plan is what you see.
-            const totalPlanned = (ex.plannedWarmup || 0) + planned;
-            const cutShort = backedOff && backedOff.reason === "worn";
-            const totalRows = Math.max(sets.length + 1, totalPlanned, cutShort ? 0 : lastWeek.length);
-            const plan = [...sets, ...Array.from({ length: Math.max(0, totalRows - sets.length) }, (_, j) => ({ isWarmup: sets.length + j < (ex.plannedWarmup || 0) }))];
-            const labels = setLabels(plan);
+            // One list of paired rows (see pairRows and PairedSetRow). While
+            // worn down, last session's extra sets are left off so the
+            // shorter plan is what you see.
+            const paired = pairRows(sets, lastWeek, ex.plannedWarmup || 0, planned, !!backedOff && backedOff.reason === "worn");
             const lastAt = lastWeek[0] && lastWeek[0].completedAt;
             const lastDateLabel = lastAt ? new Date(lastAt).toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : "Last time";
             const lastStats = sessionStats(lastWeek);
@@ -3864,16 +3905,15 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
               </span>
             </div>
             <div ref={todayRowsRef} className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: ROW_GAP }}>
-              {Array.from({ length: totalRows }).map((_, i) => {
+              {paired.map(({ label, isWarmup, last }, i) => {
                 const today = sets[i];
-                const last = lastWeek[i] || null;
                 const state = today ? "logged" : i === sets.length ? "next" : "upcoming";
                 return (
                   <PairedSetRow
                     key={i}
                     state={state}
-                    label={labels[i]}
-                    warmup={!!plan[i].isWarmup}
+                    label={label}
+                    warmup={isWarmup}
                     last={last}
                     today={today}
                     unit={unit}

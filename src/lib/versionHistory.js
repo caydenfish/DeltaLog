@@ -5,6 +5,29 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.33.3",
+    date: "2026-12-24",
+    items: [
+      "Set logger header: 'Exercise 3 of 6 · set 3 of 4' instead of '3 of 6 · set 3 of 4'.",
+    ],
+  },
+  {
+    version: "1.33.2",
+    date: "2026-12-24",
+    items: [
+      "New src/lib/nextSet.js decides set 2+ from today's sets. Before, 35x8 @ RIR 0 gave 33.2 lb for 10 reps and rounded back up to 35. Now it takes off expected fatigue (10% at 1 min rest or less, down to 5% at 3 min or more, full after RIR 0, half after RIR 1, none from RIR 2), blends in the drops measured today, and picks the loadable weight expected to land in the rep range. If no step fits, it picks the closest and shows a realistic rep number.",
+      "Applies to RIR autoregulation directly, and as a cap (never a raise) under % of e1RM and double progression. First-set targets, programs and back-offs are unchanged, except 'too heavy' resets, which use the same cap.",
+    ],
+  },
+  {
+    version: "1.33.1",
+    date: "2026-12-24",
+    items: [
+      "Set logger: pairRows() lines today up with last session by kind (warmup n with warmup n, working set n with working set n) instead of by position, so an extra warmup no longer shifts every working set onto the wrong partner.",
+      "The 'Final set beat last session' message had the same flaw: it counted warmups toward the planned sets. Now working sets only, and only at the same weight or heavier.",
+    ],
+  },
+  {
     version: "1.33.0",
     date: "2026-12-24",
     items: [

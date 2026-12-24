@@ -9,6 +9,25 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.33.3": {
+    title: "Small polish",
+    items: [
+      "The workout header now says \"Exercise 3 of 6\" so it's clear what's being counted.",
+    ],
+  },
+  "1.33.2": {
+    title: "Targets that expect fatigue",
+    items: [
+      "After a hard set, your next target now allows for normal fatigue, so it stops asking for a weight you're unlikely to hit.",
+      "It learns from how much you drop off that day. Tap the target to see the reasoning.",
+    ],
+  },
+  "1.33.1": {
+    title: "Fair comparisons",
+    items: [
+      "Warmups now line up with last session's warmups and working sets with working sets, even if you do a different number of warmups.",
+    ],
+  },
   "1.33.0": {
     title: "A sleeker logger",
     items: [
