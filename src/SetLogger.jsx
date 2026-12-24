@@ -13,6 +13,7 @@ import { getPrefs, setPref, defaultWorkingSets } from "./lib/prefs";
 import { saveSessionState, loadSessionState, clearSessionState } from "./lib/sessionState";
 import { queueSetWrite, dropQueuedSet, flushPendingSets } from "./lib/setOutbox";
 import { IDEOLOGIES } from "./lib/ideologies";
+import { smoothedE1RM } from "./lib/programEngine";
 import { rangeForSet, isRangeChange, sanitizeScheme, resizeScheme, formatRange } from "./lib/repScheme";
 import RepSchemeEditor from "./RepSchemeEditor";
 import { GroupLiftRow, GroupLiftView } from "./GroupLift";
@@ -184,15 +185,32 @@ function applyBackoffAdjustment(base, ex, range, unit, todaysWorkingSets, setIdx
   return { ...base, weight: adjusted, backoff: { from: base.weight, source: latest, e1rm: Math.round(todayE1RM), reason: rangeChange ? "range" : "missed" } };
 }
 
+// Groups ex.recentSets (trailing 30 days) back into sessions, newest
+// first, in the shape smoothedE1RM() takes. Sessions with nothing to
+// score (bodyweight-only sets, 0 reps) are dropped, not averaged in as
+// zeros, which would halve the target for lifts sometimes done unloaded.
+function recentSessionsOf(ex) {
+  const byDate = new Map();
+  for (const s of ex.recentSets || []) {
+    if (s.isWarmup || !s.completedAt || !(e1RM(s.weight, s.reps, s.rir) > 0)) continue;
+    if (!byDate.has(s.completedAt)) byDate.set(s.completedAt, { completedAt: s.completedAt, sets: [] });
+    byDate.get(s.completedAt).sets.push(s);
+  }
+  return [...byDate.values()].sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt));
+}
+
 function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, step) {
   const { low, high } = range;
   const hasScheme = Array.isArray(ex.repScheme) && ex.repScheme.length > 0;
   const lastWorkingSets = ex.lastWeek.filter((s) => !s.isWarmup);
-  // Best working set across the trailing 30 days (ex.recentSets, see
-  // fetchRecentSets), not just the most recent session, so one rough
-  // session doesn't drag the next recommendation down. Falls back to
-  // lastWorkingSets when the window is empty.
-  const recentWorkingSets = (ex.recentSets || []).filter((s) => !s.isWarmup);
+  // Weighted average of the best set from each of the last 3 sessions
+  // (50/30/20, newest first) within the trailing 30 days. Replaced "best
+  // set in the last 30 days" in v1.32.0: a max only ever moves up, so a
+  // lift that was slipping kept being prescribed at its peak, and a
+  // deliberate drop in weight was undone the very next session. Averaging
+  // still keeps one rough day from dragging the target down. Falls back
+  // to lastWorkingSets when the window is empty.
+  const recentSessions = recentSessionsOf(ex);
 
   // Double Progression: same weight session to session until the top of
   // the range is hit, then add one step and restart at the bottom. With a
@@ -224,16 +242,18 @@ function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, s
   // working set, not the best one: fatigue accumulates set to set, so
   // the last set is the best predictor of the next. Taking the best let
   // a strong first set (60x10 @ 0) keep the target pinned there even
-  // after a 60x6 @ 0. Across sessions, the best recent set still wins
-  // so one rough day doesn't drag next week's starting point down.
-  const candidateSets = method === "rir_autoregulation" && todaysWorkingSets.length > 0
+  // after a 60x6 @ 0. Across sessions, the recent average is the anchor
+  // and `source` is the newest session's best set, for the explanation.
+  const useToday = method === "rir_autoregulation" && todaysWorkingSets.length > 0;
+  const useRecent = !useToday && recentSessions.length > 0;
+  const candidateSets = useToday
     ? [todaysWorkingSets[todaysWorkingSets.length - 1]]
-    : recentWorkingSets.length > 0 ? recentWorkingSets : lastWorkingSets;
-  const bestFromHistory = candidateSets.reduce((m, s) => Math.max(m, e1RM(s.weight, s.reps, s.rir)), 0);
+    : useRecent ? recentSessions[0].sets : lastWorkingSets;
+  const bestFromCandidates = candidateSets.reduce((m, s) => Math.max(m, e1RM(s.weight, s.reps, s.rir)), 0);
   let baseE1RM, anchored, source;
-  if (bestFromHistory > 0) {
+  if (bestFromCandidates > 0) {
     const bestSet = candidateSets.reduce((best, s) => (e1RM(s.weight, s.reps, s.rir) > e1RM(best.weight, best.reps, best.rir) ? s : best));
-    baseE1RM = bestFromHistory;
+    baseE1RM = useRecent ? smoothedE1RM(recentSessions) : bestFromCandidates;
     anchored = true;
     source = bestSet;
   } else {
@@ -243,8 +263,7 @@ function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, s
     source = { weight: ex.targetWeight, reps: hypReps, rir: 2 };
   }
   const weight = roundToStep(weightForReps(baseE1RM, reps), step);
-  const usedRecentWindow = candidateSets === recentWorkingSets && recentWorkingSets.length > 0;
-  return { weight, reps, anchored, baseE1RM: Math.round(baseE1RM), source, fromToday: method === "rir_autoregulation" && todaysWorkingSets.length > 0, usedRecentWindow, method };
+  return { weight, reps, anchored, baseE1RM: Math.round(baseE1RM), source, fromToday: useToday, sessionsAveraged: useRecent ? Math.min(3, recentSessions.length) : 0, method };
 }
 
 function greedyPerSide(total, bar, unit, muscleGroup) {
@@ -3498,8 +3517,10 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                 <>Double progression for set {setNum}: last session you did {target.source.weight} {unit} x {target.source.reps} on this set. {target.source.reps >= setRange.high ? "You hit the top of the range, so the weight goes up and reps reset." : `Same weight, aim for ${setRange.high} reps.`}</>
               ) : target.anchored && target.fromToday ? (
                 <>Updated from what you just logged today: {target.source.weight} {unit} x {target.source.reps} @ RIR {target.source.rir}, estimated 1RM <b style={{ color: T.text }}>{target.baseE1RM} {unit}</b>. Scaled to {rangeLabel} using {target.reps} reps.</>
+              ) : target.anchored && target.sessionsAveraged > 1 ? (
+                <>Averaged from your last {target.sessionsAveraged} sessions, newest counting most: estimated 1RM <b style={{ color: T.text }}>{target.baseE1RM} {unit}</b>. Best set last time was {target.source.weight} {unit} x {target.source.reps} @ RIR {target.source.rir ?? "?"}. One great or rough day won't swing it, since even tested maxes vary about 4% between attempts (Grgic et al. 2020). Scaled to {rangeLabel} using {target.reps} reps.</>
               ) : target.anchored ? (
-                <>Based on your best estimated 1RM of <b style={{ color: T.text }}>{target.baseE1RM} {unit}</b>, from {target.source.weight} {unit} x {target.source.reps} @ RIR {target.source.rir} {target.usedRecentWindow ? "in the last 30 days" : "last session"}. Scaled to {rangeLabel} using {target.reps} reps as the working target.</>
+                <>Based on your best set last session, {target.source.weight} {unit} x {target.source.reps} @ RIR {target.source.rir ?? "?"}, an estimated 1RM of <b style={{ color: T.text }}>{target.baseE1RM} {unit}</b>. Scaled to {rangeLabel} using {target.reps} reps as the working target.</>
               ) : (
                 <>No session history yet, so this starts from the library default of {ex.targetWeight} {unit}, treated as a moderate hypertrophy effort (~{target.baseE1RM} {unit} estimated 1RM). Scaled to {rangeLabel}. Log a session and this becomes personalized.</>
               )}

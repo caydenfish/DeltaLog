@@ -9,6 +9,13 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.32.0": {
+    title: "Smarter targets",
+    items: [
+      "Your next target now follows your last three sessions instead of your best set of the month, so it comes down when a lift slips and climbs as you improve.",
+      "Tap the target to see how it was worked out.",
+    ],
+  },
   "1.31.0": {
     title: "Sharper buttons",
     items: [

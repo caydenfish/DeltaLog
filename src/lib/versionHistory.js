@@ -5,6 +5,15 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.32.0",
+    date: "2026-12-24",
+    items: [
+      "SetLogger.jsx targetFromHistory(): the history anchor for rir_autoregulation (first set) and percent_e1rm is now smoothedE1RM() from lib/programEngine.js (best set of each of the last 3 sessions, weighted 50/30/20 newest first) instead of the max e1RM across the trailing 30 days (v1.12.23). A max only moves up: a lift that slipped from 100x10 to 100x7 was still prescribed 105, and a deliberate drop to 80x10 @ RIR 4 went straight back to 105 next session. Same inputs now give 95 and 90. Set 2+ under rir_autoregulation still follows today's latest set; double_progression and program prescriptions are unchanged.",
+      "New recentSessionsOf() groups ex.recentSets into sessions by completedAt, which fetchRecentSets (queries.js) now returns on every set. Same query, no extra round trip, no migration. Sessions with no scoreable set (bodyweight only, 0 reps) are skipped rather than averaged as zero. The 30-day window still applies; with nothing in it, the last session is used as before.",
+      "Target explanation rewritten: names how many sessions were averaged, last session's best set, and why averaging matters (Grgic et al. 2020, median 1RM test-retest CV 4.2%). target.usedRecentWindow replaced by target.sessionsAveraged.",
+    ],
+  },
+  {
     version: "1.31.0",
     date: "2026-11-11",
     items: [

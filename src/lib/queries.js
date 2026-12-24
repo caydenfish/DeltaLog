@@ -522,7 +522,7 @@ export async function fetchLastSession(userId, exerciseId) {
 // in SetLogger.jsx) -- as opposed to fetchLastSession above, which is
 // pinned to just the single most recent session. Returns raw sets
 // (warmup included, same as fetchLastSession) rather than a reduced
-// "best" one, so the caller can score them with e1RM itself -- keeps
+// per-session average, so the caller can score them with e1RM itself -- keeps
 // this file free of that formula, which lives with the rest of the
 // target-calculation logic in SetLogger.jsx. Single embedded-join query
 // (workouts!inner + sets(...) in one select), same shape as
@@ -540,8 +540,10 @@ export async function fetchRecentSets(userId, exerciseId, days = 30) {
     .gte("workouts.completed_at", since.toISOString());
 
   if (error) throw error;
+  // completedAt rides along on every set so targetFor can group them back
+  // into sessions (v1.32.0, see recentSessionsOf in SetLogger.jsx).
   return (rows || []).flatMap((row) =>
-    (row.sets || []).map((s) => ({ weight: s.weight, reps: s.reps, rir: s.rir, set_number: s.set_number, isWarmup: !!s.is_warmup }))
+    (row.sets || []).map((s) => ({ weight: s.weight, reps: s.reps, rir: s.rir, set_number: s.set_number, isWarmup: !!s.is_warmup, completedAt: row.workouts?.completed_at || null }))
   );
 }
 
