@@ -1,7 +1,7 @@
 import { colorFor, displayName } from "../lib/social";
 import { BTN_HERO, notch } from "../lib/buttons";
 import { IconChevronRight } from "../Icons";
-import { dayLabel, daysBetween, defaultShoe, dowOf, miles, mondayOf, resolveWeek, shoeName, weekNumber } from "./plan";
+import { dayLabel, daysBetween, defaultShoe, dowOf, isLeadIn, miles, mondayOf, resolveWeek, shoeName, weekNumber } from "./plan";
 import { T, StatusDot, outline, condensed, display } from "./ui";
 
 // A day's dot on the week strip: missed beats open beats done.
@@ -38,7 +38,7 @@ export default function ProgramCard({ data, showPeople, onOpen, onStartLift, onL
             <button onClick={() => onOpen(p.id)} style={{ width: "100%", padding: 0, display: "flex", alignItems: "center", gap: 8, border: "none", background: "none", color: T.text, fontFamily: "inherit", textAlign: "left" }}>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: "block", fontFamily: condensed, fontSize: 20, lineHeight: 1.2, fontWeight: 700, overflowWrap: "anywhere" }}>{p.name || "My week"}</span>
-                <span style={{ fontSize: 13, color: T.soft }}>{number ? `Week ${number.n} of ${number.of}` : "This week"}{week.milesPlanned > 0 && ` · ${miles(week.milesDone)} of ${miles(week.milesPlanned)} mi`}</span>
+                <span style={{ fontSize: 13, color: T.soft }}>{number ? `Week ${number.n} of ${number.of}` : isLeadIn(me.weeks.find((w) => w.starts_on === monday)) ? "Lead-in" : "This week"}{week.milesPlanned > 0 && ` · ${miles(week.milesDone)} of ${miles(week.milesPlanned)} mi`}</span>
               </span>
               {out > 0 && <span style={{ textAlign: "right" }}><b style={{ display: "block", fontFamily: display, fontSize: 22, lineHeight: 1.1, color: T.accent }}>{out}</b><span style={{ fontSize: 12, color: T.soft }}>{out === 1 ? "day" : "days"} out</span></span>}
               <IconChevronRight size={16} style={{ color: T.soft }} />

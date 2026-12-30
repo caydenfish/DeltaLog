@@ -1,6 +1,6 @@
 // Shapes used by Program (migration_080). DeltaLog is plain JavaScript, so
 // this file is reference only; editors pick it up through JSDoc imports.
-export type RunType = "easy" | "recovery" | "long" | "tempo" | "interval" | "strides";
+export type RunType = "easy" | "recovery" | "long" | "tempo" | "interval" | "strides" | "race";
 
 /** One entry in program_weeks.sessions */
 export interface PlannedSession {
@@ -17,7 +17,8 @@ export interface PlannedSession {
   zone?: number; // 1-based; shown in each person's own beats
   hr_max?: number; // older plans: a fixed limit, used when there's no zone
   test?: true; // a 30-minute zone test
-  race?: true; // race day
+  race?: true; // race day or a tune-up race
+  lead?: true; // a day before the plan officially starts
   optional?: true; // skipping it isn't a miss
   note?: string;
 }
@@ -29,6 +30,7 @@ export interface Run {
   distance_mi: number; duration_sec: number; readonly avg_pace_sec: number;
   avg_hr: number | null; elevation_ft: number | null;
   shoe_id: string | null; notes: string; race_name: string | null;
+  race_info: { effort?: "all_out" | "held_back"; course?: "flat" | "hilly" | "downhill"; weather?: "cool" | "warm" | "hot"; half_sec?: number; goal_sec?: number } | null;
   source: string | null; source_id: string | null; import_id: string | null; // set on imported runs
 }
 /** Lowest first. The first starts at 0 and the last ends at 250, meaning no limit. easy_zone is 1-based */

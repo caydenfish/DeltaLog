@@ -9,6 +9,16 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.46.0": {
+    title: "Race reports",
+    items: [
+      "Race is now a run type. Add your halfway time, course, weather and how hard you went.",
+      "Every race gets a report: how it compares with your fitness, goal and bests, how you paced it, and what your training and taper did for it.",
+      "See all your races, your bests by distance and whether you're getting faster, on the Run screen.",
+      "Plan tune-up races inside a program too.",
+      "Plan starts next week? Fill in the days until then with easy running and your usual lifts, so you start fresh.",
+    ],
+  },
   "1.45.0": {
     title: "Know your race time",
     items: [

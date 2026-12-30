@@ -6,15 +6,16 @@ const Colon = () => <span aria-hidden="true" style={{ fontFamily: display, fontS
 const pad = (n) => String(n).padStart(2, "0");
 
 // Hours, minutes and seconds as three boxes. `value` is { h, m, s } text.
-export default function TimeFields({ value, onChange }) {
+export default function TimeFields({ value, onChange, name = "" }) {
+  const say = (part) => (name ? `${name} ${part.toLowerCase()}` : part);
   const set = (k) => (v) => onChange((t) => ({ ...t, [k]: v }));
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
-      <NumField label="Hours" value={value.h} onChange={set("h")} max={2} placeholder="0" style={box} />
+      <NumField label={say("Hours")} value={value.h} onChange={set("h")} max={2} placeholder="0" style={box} />
       <Colon />
-      <NumField label="Minutes" value={value.m} onChange={set("m")} max={2} auto placeholder="00" style={box} />
+      <NumField label={say("Minutes")} value={value.m} onChange={set("m")} max={2} auto placeholder="00" style={box} />
       <Colon />
-      <NumField label="Seconds" value={value.s} onChange={set("s")} max={2} auto placeholder="00" style={box} />
+      <NumField label={say("Seconds")} value={value.s} onChange={set("s")} max={2} auto placeholder="00" style={box} />
     </div>
   );
 }

@@ -41,9 +41,9 @@ export function Field({ label, children, style }) {
   return <label style={{ display: "block", minWidth: 0, fontSize: 12.5, color: T.soft, ...style }}><span style={{ display: "block", marginBottom: 4 }}>{label}</span>{children}</label>;
 }
 
-export function Choices({ options, value, onChange, label }) {
+export function Choices({ options, value, onChange, label, cols }) {
   return (
-    <div role="group" aria-label={label} style={{ display: "grid", gridTemplateColumns: `repeat(${options.length === 6 ? 3 : options.length}, minmax(0, 1fr))`, gap: 6 }}>
+    <div role="group" aria-label={label} style={{ display: "grid", gridTemplateColumns: `repeat(${cols || (options.length === 6 ? 3 : options.length)}, minmax(0, 1fr))`, gap: 6 }}>
       {options.map((o) => {
         const on = o.key === value;
         return (

@@ -41,6 +41,7 @@ function seconds(s) {
 function typeFromTitle(title = "") {
   if (/\b(interval|repeat|fartlek|speed ?work)s?\b|\b\d+ ?x ?\d+/i.test(title)) return "interval";
   if (/\b(tempo|threshold)\b/i.test(title)) return "tempo";
+  if (/\b(race|half marathon|marathon|parkrun)\b/i.test(title) && !/\b(pace|training|prep|week|plan|recovery|shakeout|easy|long)\b/i.test(title)) return "race";
   if (/\bstrides\b/i.test(title)) return "strides";
   if (/\blong run\b/i.test(title)) return "long";
   if (/\b(recovery|shakeout)\b/i.test(title)) return "recovery";

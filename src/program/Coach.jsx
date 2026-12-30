@@ -3,9 +3,10 @@ import { useBackLayer } from "../lib/backNav";
 import { BTN_RADIUS } from "../lib/buttons";
 import { KeypadForm, NumField } from "../run/Keypad";
 import { templateMuscles } from "./api";
-import { LEG_NOTES, MIX, RACES, betterLegDay, makePlan, raceEstimate, raceOf, startingPoint } from "./writePlan";
-import { DAYS, addDays, dayLabel, daysBetween, dowOf, focusOf, mondayOf, plannedMiles, sessionDetail, sessionLabel } from "./plan";
+import { LEG_NOTES, MIX, RACES, betterLegDay, leadIn, makePlan, raceEstimate, raceOf, startingPoint } from "./writePlan";
+import { DAYS, addDays, dayLabel, daysBetween, dowOf, focusOf, isLeadIn, isRaceSession, mondayOf, planStart, plannedMiles, sessionDetail, sessionLabel } from "./plan";
 import { Curve } from "./BuildUp";
+import { LeadDays } from "./LeadIn";
 import Science from "./Science";
 import { T, TINT, Choices, ErrorNote, Field, Header, hero, input, outline, quiet, section, display } from "./ui";
 
@@ -21,9 +22,10 @@ const clock = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? `${Mat
 // optional stay. The result goes to the editor, where it can be changed.
 export default function Coach({ data, program, weeks, goalDate, templates, tracks, sharingWith, onCancel, onApply }) {
   const { today, me } = data;
-  const now = weeks[0]?.sessions || [];
+  const begins = planStart(weeks);
+  const now = (weeks.find((w) => w.starts_on === begins) || weeks.find((w) => !isLeadIn(w)))?.sessions || [];
   const start = useMemo(() => startingPoint(me.runs, today), [me.runs, today]);
-  const plannedRuns = now.filter((s) => isRun(s) && !s.race);
+  const plannedRuns = now.filter((s) => isRun(s) && !isRaceSession(s));
   const longNow = plannedRuns.find((s) => s.run_type === "long");
   const [race, setRace] = useState("half");
   const [date, setDate] = useState(goalDate || "");
@@ -35,8 +37,11 @@ export default function Coach({ data, program, weeks, goalDate, templates, track
   const [hardNow, setHardNow] = useState(() => Math.min(2, Math.max(Math.round(me.runs.filter((r) => r.date > addDays(today, -28) && ["tempo", "interval"].includes(r.run_type)).length / 4), plannedRuns.filter((s) => ["tempo", "interval"].includes(s.run_type)).length)));
   const [runDays, setRunDays] = useState(() => { const d = [...new Set(plannedRuns.map((s) => s.dow))].sort(); return d.length > 1 ? d : [2, 4, 6]; });
   const [longDay, setLongDay] = useState(longNow?.dow || 6);
-  const [keep, setKeep] = useState(() => now.filter((s) => !isRun(s)).map((s) => { const { note, optional, ...rest } = s; return LEG_NOTES.includes(note) ? rest : s; }));
+  const [keep, setKeep] = useState(() => now.filter((s) => !isRun(s) && !(s.kind === "run" && isRaceSession(s))).map((s) => { const { note, optional, ...rest } = s; return LEG_NOTES.includes(note) ? rest : s; }));
   const [tests, setTests] = useState(true);
+  // Days before a plan that hasn't begun. Mid-plan, those weeks are kept.
+  const waiting = !program || !begins || begins > thisMonday;
+  const [lead, setLead] = useState(true);
   const [plan, setPlan] = useState(null);
   const [error, setError] = useState(null);
   const back = () => (plan ? setPlan(null) : onCancel());
@@ -61,10 +66,11 @@ export default function Coach({ data, program, weeks, goalDate, templates, track
     if (runDays.length < 2) return setError("Pick at least 2 run days.");
     if (Number(weekly) < Number(longest)) return setError("Your week should be at least as long as your longest run.");
     setError(null);
-    setPlan(makePlan({
+    const made = makePlan({
       race, goalDate: date, from, runDays, longDay: long, keep: kept, weekly: Number(weekly) || 0, longest: Number(longest) || 0, pace: start.pace || undefined,
       years, hardNow, testDue: !tests ? null : zonesAge == null ? 0 : Math.max(0, 8 - zonesAge), easyZone: me.settings.easy_zone || 2, seed: `c${newId()}-`,
-    }));
+    });
+    setPlan({ ...made, lead: waiting && lead && from > today ? leadIn({ today, start: from, first: made.weeks[0].sessions, weekly: Number(weekly) || 0, longest: Number(longest) || 0, runs: me.runs, easyZone: me.settings.easy_zone || 2 }) : [] });
   }
 
   const footer = (label, onClick) => (
@@ -85,7 +91,7 @@ export default function Coach({ data, program, weeks, goalDate, templates, track
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8 }}>
             {[[summary.weeks, "weeks"], [summary.peak, "peak mi"], [summary.long, "longest mi"], [`${summary.easy}%`, "easy"]].map(([n, l]) => <div key={l}><div style={{ fontFamily: display, fontSize: 24, fontWeight: 700 }}>{n}</div><div style={{ fontSize: 12.5, color: T.soft }}>{l}</div></div>)}
           </div>
-          <Curve weeks={plan.weeks.map((w) => ({ ...w, sessions: w.sessions.filter((s) => !s.race) }))} />
+          <Curve weeks={plan.weeks.map((w) => ({ ...w, sessions: w.sessions.filter((s) => !isRaceSession(s)) }))} />
           {move && (
             <div style={{ padding: 12, border: `1px solid ${T.accentDeep}`, borderRadius: 8, fontSize: 14, lineHeight: 1.45, color: T.label }}>
               <b style={{ color: T.text }}>{move.name} fits better on {DAYS[move.to - 1]}</b>
@@ -96,6 +102,7 @@ export default function Coach({ data, program, weeks, goalDate, templates, track
           {[...warnings, ...(sharingWith ? [`${sharingWith} follows this plan too, but it's built from your miles. If theirs are far lower, they should make a separate plan.`] : [])].map((w) => <div key={w} role="note" style={{ paddingLeft: 10, borderLeft: `3px solid ${T.amber}`, fontSize: 14, lineHeight: 1.45, color: T.label }}>{w}</div>)}
           {!me.settings.hr_zones?.length && <div style={{ fontSize: 14, lineHeight: 1.45, color: T.label }}>Runs are set by heart rate zone. You haven't set yours yet, so each one shows how it should feel{tests ? " until you do the zone test in the plan" : ""}.</div>}
           {test > 0 && <div style={{ fontSize: 14, color: T.label }}>Your last zone test points to about <b style={{ color: T.text }}>{clock(raceEstimate(Number(test), raceOf(race).miles))}</b> if you raced today{race === "full" ? ", and marathons usually run at least 10 minutes slower" : ""}. Save the plan, then set a goal time under Progress.</div>}
+          {plan.lead.length > 0 && <div><div style={{ marginBottom: 6, fontSize: 14, color: T.label }}>Before {dayLabel(from)}, to arrive fresh:</div><LeadDays weeks={plan.lead} today={today} start={from} tracks={tracks} settings={me.settings} /></div>}
           <section>
             <h2 style={{ ...section, marginBottom: 2 }}>Week 1</h2>
             {plan.weeks[0].sessions.filter((s) => tracks[s.kind] !== false).map((s) => (
@@ -107,7 +114,7 @@ export default function Coach({ data, program, weeks, goalDate, templates, track
           <Science title="Why it looks like this" items={reasons} />
           <div style={{ fontSize: 12.5, lineHeight: 1.45, color: T.soft }}>This is general training guidance, not medical advice. If something hurts, back off and get it looked at.</div>
         </div>
-        {footer(`Use this plan`, () => onApply({ from, goalDate: date, name: raceOf(race).name || raceOf(race).label, weeks: plan.weeks }))}
+        {footer(`Use this plan`, () => onApply({ from, goalDate: date, name: raceOf(race).name || raceOf(race).label, weeks: plan.weeks, lead: plan.lead }))}
       </>
     );
   }
@@ -120,6 +127,7 @@ export default function Coach({ data, program, weeks, goalDate, templates, track
         <Row label="Race"><Choices label="Race" options={RACES} value={race} onChange={setRace} /></Row>
         <Field label="Race date"><input type="date" value={date} min={today} onChange={(e) => { setDate(e.target.value); setError(null); }} style={{ ...input, padding: "0 8px", minWidth: 0, WebkitAppearance: "none", appearance: "none" }} /></Field>
         <Row label="Start"><Choices label="Start" options={starts} value={from} onChange={setFrom} /></Row>
+        {waiting && from > today && <Row label={`Days until ${dayLabel(from)}`}><Choices label="Days until it starts" options={[{ key: true, label: "Plan them too" }, { key: false, label: "Leave them open" }]} value={lead} onChange={setLead} /></Row>}
         <div>
           <div style={{ display: "flex", gap: 12 }}>
             <Row label="Miles a week now"><NumField label="Miles a week now" value={weekly} onChange={setWeekly} max={3} placeholder="0" style={big} /></Row>

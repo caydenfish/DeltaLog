@@ -29,12 +29,14 @@ import HomeChartCard, { RangeSwitcher } from "./HomeChartCard";
 import WeeklyGoalsBodyMap from "./WeeklyGoalsBodyMap";
 import ProgramScreen from "./program/ProgramScreen";
 import { useTraining } from "./program/useTraining";
-import { RETEST_DAYS, addDays, dayLabel, daysBetween, defaultShoe, easyLimit, exactMiles, mondayOf, resolveWeek, shoeName, todaysSessions } from "./program/plan";
+import { RETEST_DAYS, addDays, dayLabel, daysBetween, defaultShoe, easyLimit, exactMiles, isRace, mondayOf, resolveWeek, shoeName, todaysSessions } from "./program/plan";
 import { Header as PanelHeader, Overlay, quiet } from "./program/ui";
 import LogRun from "./run/LogRun";
 import RunTab, { newestFirst } from "./run/RunTab";
 import RunIntro from "./run/RunIntro";
 import HrZones from "./run/HrZones";
+import RaceReport from "./run/RaceReport";
+import Races from "./run/Races";
 import Shoes from "./run/Shoes";
 import ImportRuns from "./run/ImportScreen";
 import AllRuns from "./run/AllRuns";
@@ -634,8 +636,11 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   const training = useTraining(user.id, tracks);
   const trainingData = training.data;
   const [runDraft, setRunDraft] = useState(null); // { date, session, run } while the run form is open
+  const [raceOpen, setRaceOpen] = useState(null); // { id, date } of the race whose report is open
+  // A logged race opens its report, everything else opens the form.
+  const openRunDraft = (draft) => (draft.run && isRace(draft.run) ? setRaceOpen({ id: draft.run.id, date: draft.run.date }) : setRunDraft(draft));
 
-  const [runPanel, setRunPanel] = useState(null); // null | "zones" | "shoes" | "import" | "runs" | "types", opened from Run or Settings
+  const [runPanel, setRunPanel] = useState(null); // null | "zones" | "shoes" | "import" | "runs" | "races" | "types", opened from Run or Settings
   const [showLiftPrefs, setShowLiftPrefs] = useState(false);
 
   // Today across every program you're in.
@@ -983,7 +988,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   // One thing that day opens it; more than one shows them side by side.
   const [dayOpen, setDayOpen] = useState(null);
   const openWorkout = (id) => setHistoryView({ initialWorkoutId: id });
-  const openRun = (run) => setRunDraft({ date: run.date, session: null, run });
+  const openRun = (run) => openRunDraft({ date: run.date, session: null, run });
   const onDay = (date) => ({ workouts: workoutsByDate[date] || [], runs: (myRuns || []).filter((x) => x.date === date) });
   function handleDayClick(date) {
     const { workouts, runs } = onDay(date);
@@ -1111,10 +1116,10 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
           <TabBody wide={isDesktop}>
             {runIntro
               ? <RunIntro step={runIntro} onImport={() => { importOffered(); setRunPanel("import"); }} onSkip={importOffered} onKeep={markRunningChosen} onTurnOff={() => { toggleTrack("run"); setTab("home"); flashLobbyNote("Running is off. Turn it back on in Settings."); }} />
-              : <RunTab user={user} training={training} onLogRun={setRunDraft} onAllRuns={() => setRunPanel("runs")} />}
+              : <RunTab user={user} training={training} onLogRun={openRunDraft} onAllRuns={() => setRunPanel("runs")} onRaces={() => setRunPanel("races")} />}
           </TabBody>
         )}
-        {tab === "program" && <TabBody wide={isDesktop}><ProgramScreen user={user} training={training} openId={openProgram} tracks={tracks} onStartLift={startPlannedLift} onLogRun={setRunDraft} onOpenFriends={() => setShowFriends(true)} /></TabBody>}
+        {tab === "program" && <TabBody wide={isDesktop}><ProgramScreen user={user} training={training} openId={openProgram} tracks={tracks} onStartLift={startPlannedLift} onLogRun={openRunDraft} onOpenFriends={() => setShowFriends(true)} /></TabBody>}
         {tab === "home" && (<>
         {/* Header — a fixed flex sibling above the scrolling content, same pattern as the Start Workout bar below, rather than sticky positioning inside the scroll container (which never reliably stuck: the content div's ancestors only had minHeight set, so the whole page scrolled at the window level instead of the div clipping/scrolling internally). */}
         <div style={{ padding: "14px 12px 10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: T.bg, flexShrink: 0 }}>
@@ -1890,6 +1895,8 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
             <RunTypes onClose={() => setRunPanel(null)} />
           ) : runPanel === "runs" ? (
             <AllRuns runs={newestFirst(trainingData.me.runs)} me={trainingData.me} onOpen={openRun} onClose={() => setRunPanel(null)} />
+          ) : runPanel === "races" ? (
+            <Races data={trainingData} onOpen={openRun} onLog={() => setRunDraft({ date: trainingData.today, session: null, run: null, type: "race" })} onClose={() => setRunPanel(null)} />
           ) : runPanel === "import" ? (
             <ImportRuns user={user} logged={trainingData.me.runs} onClose={() => setRunPanel(null)} onChanged={training.reload} />
           ) : (
@@ -1905,9 +1912,14 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
         const { workouts, runs } = onDay(dayOpen);
         return workouts.length + runs.length > 0 && <DaySheet date={dayOpen} workouts={workouts} runs={runs} units={units} onOpenWorkout={openWorkout} onOpenRun={openRun} onClose={() => setDayOpen(null)} />;
       })()}
+      {raceOpen && trainingData && !runDraft && (() => {
+        // A race just saved has no id yet, so it's found by its day.
+        const race = trainingData.me.runs.find((x) => x.id === raceOpen.id) || (!raceOpen.id && trainingData.me.runs.filter((x) => isRace(x) && x.date === raceOpen.date).pop());
+        return race && <Overlay><RaceReport run={race} data={trainingData} onEdit={(run) => setRunDraft({ date: run.date, session: null, run })} onClose={() => setRaceOpen(null)} /></Overlay>;
+      })()}
       {runDraft && trainingData && (
         <Overlay>
-          <LogRun user={user} draft={runDraft} data={trainingData} onCancel={() => setRunDraft(null)} onDone={() => { setRunDraft(null); training.reload(); }} />
+          <LogRun user={user} draft={runDraft} data={trainingData} onCancel={() => setRunDraft(null)} onDone={(race) => { training.reload().then(() => setRaceOpen(race)); setRunDraft(null); }} />
         </Overlay>
       )}
       {showTerms && <TermsViewer onClose={() => setShowTerms(false)} />}

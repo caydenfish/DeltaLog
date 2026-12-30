@@ -2,12 +2,12 @@ import { useState } from "react";
 import { colorFor } from "../lib/social";
 import { BTN_TEXT, BTN_RADIUS, BTN_HERO, notch } from "../lib/buttons";
 import { IconChevronLeft, IconChevronRight } from "../Icons";
-import { addDays, dayLabel, defaultShoe, miles, mondayOf, PROGRESS_WEEKS, resolveWeek, shoeName, weekNumber } from "./plan";
+import { addDays, dayLabel, defaultShoe, isLeadIn, miles, mondayOf, planStart, PROGRESS_WEEKS, resolveWeek, shoeName, weekNumber } from "./plan";
 import { T, TINT, StatusDot, outline, quiet, condensed } from "./ui";
 
 const rowText = { minWidth: 0, overflowWrap: "anywhere", lineHeight: 1.3 };
 
-export default function WeekTab({ program, today, shoes, tracks, busy, onOpen, onStartLift, onLogRun }) {
+export default function WeekTab({ program, today, shoes, tracks, busy, onOpen, onStartLift, onLogRun, onPlanLead }) {
   const [me, ...others] = program.people;
   const thisMonday = mondayOf(today);
   const [monday, setMonday] = useState(thisMonday);
@@ -21,6 +21,7 @@ export default function WeekTab({ program, today, shoes, tracks, busy, onOpen, o
   const isThisWeek = monday === thisMonday;
   const ahead = monday > thisMonday;
   const number = weekNumber(me.weeks, monday, program.goal_date);
+  const starts = planStart(me.weeks), lead = isLeadIn(me.weeks.find((w) => w.starts_on === monday));
   const goalName = program.name || "Your date";
   const arrow = (on) => ({ width: 40, height: 44, border: "none", background: "none", color: on ? T.text : T.line, display: "flex", alignItems: "center", justifyContent: "center" });
 
@@ -43,7 +44,7 @@ export default function WeekTab({ program, today, shoes, tracks, busy, onOpen, o
       )}
       <div style={{ flexShrink: 0, padding: "4px 6px 0", display: "flex", alignItems: "center", fontSize: 13, color: T.soft }}>
         <button aria-label="Previous week" disabled={monday <= oldest} onClick={() => setMonday(addDays(monday, -7))} style={arrow(monday > oldest)}><IconChevronLeft size={16} /></button>
-        <span style={{ minWidth: 0, textAlign: "center" }}><span style={{ display: "block", color: T.text, fontWeight: 600, whiteSpace: "nowrap" }}>{isThisWeek ? "This week" : monday === addDays(thisMonday, 7) ? "Next week" : `${dayLabel(monday)} to ${dayLabel(addDays(monday, 6))}`}</span>{number && <span style={{ display: "block", fontSize: 12 }}>Week {number.n} of {number.of}</span>}</span>
+        <span style={{ minWidth: 0, textAlign: "center" }}><span style={{ display: "block", color: T.text, fontWeight: 600, whiteSpace: "nowrap" }}>{isThisWeek ? "This week" : monday === addDays(thisMonday, 7) ? "Next week" : `${dayLabel(monday)} to ${dayLabel(addDays(monday, 6))}`}</span>{number && <span style={{ display: "block", fontSize: 12 }}>Week {number.n} of {number.of}</span>}{lead && <span style={{ display: "block", fontSize: 12 }}>Lead-in</span>}</span>
         <button aria-label="Next week" disabled={monday >= newest} onClick={() => setMonday(addDays(monday, 7))} style={arrow(monday < newest)}><IconChevronRight size={16} /></button>
         <span style={{ flex: 1 }} />
         {!both && ahead && <span style={{ paddingRight: 10, whiteSpace: "nowrap" }}><b style={{ color: T.text }}>{mine.planned}</b> planned{mine.milesPlanned > 0 && <> · <b style={{ color: T.text }}>{miles(mine.milesPlanned)}</b> mi</>}</span>}
@@ -53,6 +54,12 @@ export default function WeekTab({ program, today, shoes, tracks, busy, onOpen, o
       <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "0 16px 12px" }}>
         {!both || !others.length ? (
           <>
+            {isThisWeek && program.goal_date && starts > thisMonday && !lead && (
+              <div style={{ margin: "8px 0 4px", padding: 12, border: `1px solid ${T.accentDeep}`, borderRadius: 12, fontSize: 14, lineHeight: 1.45, color: T.label }}>
+                Your plan starts {dayLabel(starts, { weekday: "long", month: "short", day: "numeric" })}.
+                <button onClick={onPlanLead} style={{ ...outline, width: "100%", marginTop: 8 }}>Plan the days until then</button>
+              </div>
+            )}
             {mine.days.map((d) => d.date === today ? (
               <div key={d.date} style={{ margin: "8px 0", padding: 12, border: `1px solid ${T.accentDeep}`, borderRadius: 12, background: T.surface }}>
                 <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>

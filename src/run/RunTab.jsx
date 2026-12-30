@@ -1,4 +1,5 @@
 import { InlineLoading } from "../LoadingSpinner";
+import { allRaces } from "../program/raceReport";
 import { defaultShoe, progressFor, shoeName, todaysSessions } from "../program/plan";
 import { T, ErrorNote, Header, hero, outline, quiet, section } from "../program/ui";
 import MilesChart from "./MilesChart";
@@ -9,7 +10,7 @@ const RECENT = 3;
 export const newestFirst = (runs) => [...runs].sort((a, b) => b.date.localeCompare(a.date) || (b.started_at || b.created_at || "").localeCompare(a.started_at || a.created_at || ""));
 
 // Everything about running, whether or not it's part of a program.
-export default function RunTab({ user, training, onLogRun, onAllRuns }) {
+export default function RunTab({ user, training, onLogRun, onAllRuns, onRaces }) {
   const { data, error, reload } = training;
 
   if (!data) {
@@ -48,6 +49,7 @@ export default function RunTab({ user, training, onLogRun, onAllRuns }) {
           {runs.slice(0, RECENT).map((r) => <RunRow key={r.id} run={r} me={me} onOpen={(run) => onLogRun({ date: run.date, session: null, run })} />)}
           {runs.length > RECENT && <button onClick={onAllRuns} style={{ ...quiet, height: 40, padding: 0, fontSize: 14 }}>All {runs.length.toLocaleString()} runs</button>}
         </section>
+        <button onClick={onRaces} style={{ ...outline, width: "100%", flexShrink: 0 }}>{allRaces(me, data.races).length ? `Races (${allRaces(me, data.races).length})` : "Races"}</button>
         <Shoes user={user} data={data} reload={reload} />
       </div>
     </>

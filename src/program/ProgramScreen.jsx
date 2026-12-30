@@ -25,7 +25,7 @@ export default function ProgramScreen({ user, training, openId, tracks, onStartL
   const error = actionError || loadError;
   const [tab, setTab] = useState("week");
   const [pickedId, setPickedId] = useState(() => openId || lastOpen());
-  const [sheet, setSheet] = useState(null); // null | "new" | "edit" | "people"
+  const [sheet, setSheet] = useState(null); // null | "new" | "edit" | "lead" | "people"
   const [busy, setBusy] = useState(false);
   useBackLayer(sheet ? 1 : 0, () => setSheet(null), 20);
 
@@ -115,14 +115,14 @@ export default function ProgramScreen({ user, training, openId, tracks, onStartL
             </button>
           </div>
           {tab === "week"
-            ? <WeekTab key={program.id} program={program} today={today} shoes={data.shoes} tracks={tracks} busy={busy} onOpen={openSession} onStartLift={onStartLift} onLogRun={(date) => onLogRun({ date, session: null, run: null })} />
+            ? <WeekTab key={program.id} onPlanLead={() => setSheet("lead")} program={program} today={today} shoes={data.shoes} tracks={tracks} busy={busy} onOpen={openSession} onStartLift={onStartLift} onLogRun={(date) => onLogRun({ date, session: null, run: null })} />
             : <ProgressTab key={program.id} user={user} program={program} today={today} shoes={data.shoes} races={data.races} reload={reload} tracks={tracks} daysOut={daysOut} />}
         </>
       )}
 
-      {(sheet === "new" || (sheet === "edit" && program)) && (
+      {(sheet === "new" || (["edit", "lead"].includes(sheet) && program)) && (
         <Overlay>
-          <EditProgram user={user} program={sheet === "edit" ? program : null} data={data} tracks={tracks} onCancel={() => setSheet(null)} onDone={(id) => { setSheet(null); if (id) { pick(id); if (sheet === "new") setTab("week"); } reload(); }} />
+          <EditProgram user={user} program={sheet === "new" ? null : program} openAt={sheet === "lead" ? "lead" : null} data={data} tracks={tracks} onCancel={() => setSheet(null)} onDone={(id) => { setSheet(null); if (id) { pick(id); if (sheet === "new") setTab("week"); } reload(); }} />
         </Overlay>
       )}
       {sheet === "people" && program && <Overlay><People user={user} program={program} reload={reload} onClose={() => setSheet(null)} onOpenFriends={() => { setSheet(null); onOpenFriends(); }} /></Overlay>}

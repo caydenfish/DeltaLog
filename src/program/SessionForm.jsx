@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { BTN_RADIUS, BTN_TEXT } from "../lib/buttons";
 import { KeypadForm, NumField } from "../run/Keypad";
-import { offeredRunTypes } from "../run/runTypes";
+import { offeredRunTypes, typeCols } from "../run/runTypes";
 import { templateMuscles } from "./api";
-import { DAYS, RUN_TYPES, defaultShoe, focusOf, heartTarget, shoeName } from "./plan";
+import { DAYS, RUN_TYPES, defaultShoe, focusOf, heartTarget, isRaceSession, shoeName } from "./plan";
 import { T, TINT, Header, Choices, input, hero, outline, quiet, display } from "./ui";
 
 const KINDS = [["lift", "Lift"], ["run", "Run"], ["other", "Other"]];
@@ -18,7 +18,7 @@ export default function SessionForm({ dow, session, tracks, templates, shoes, se
   const kinds = KINDS.filter(([k]) => tracks[k] !== false || session?.kind === k);
   const [kind, setKind] = useState(session?.kind || kinds[0][0]);
   const [day, setDay] = useState(dow);
-  const [type, setType] = useState(() => session?.run_type || offeredRunTypes()[0].key);
+  const [type, setType] = useState(() => (session?.kind === "run" && isRaceSession(session) ? "race" : session?.run_type) || offeredRunTypes()[0].key);
   const [distance, setDistance] = useState(session?.distance_mi ? String(session.distance_mi) : "");
   const [picked, setPicked] = useState(session && session.kind !== "run" ? { name: session.name, template_id: session.template_id, focus: session.focus } : null);
   const [byTime, setByTime] = useState(!!session?.minutes);
@@ -34,6 +34,7 @@ export default function SessionForm({ dow, session, tracks, templates, shoes, se
   const [note, setNote] = useState(session?.note || "");
   const [custom, setCustom] = useState("");
   const [error, setError] = useState(null);
+  const types = offeredRunTypes([type, session?.run_type]);
   const shoe = defaultShoe(shoes, type);
 
   const muscles = useRef(null); // the picked template's muscles, while they load
@@ -44,12 +45,13 @@ export default function SessionForm({ dow, session, tracks, templates, shoes, se
   const pickNamed = (name) => { setPicked({ name, focus: focusOf(name) }); setError(null); };
   async function save() {
     // Left out rather than null, so carrying a change to later weeks stays simple.
-    const extras = { ...(optional ? { optional: true } : {}), ...(note.trim() ? { note: note.trim() } : {}) };
+    const extras = { ...(optional ? { optional: true } : {}), ...(note.trim() ? { note: note.trim() } : {}), ...(session?.lead ? { lead: true } : {}) };
     const done = (fields) => onSave(JSON.parse(JSON.stringify({ id: session?.id || newId(), dow: day, kind, ...fields, ...extras })));
     if (kind !== "run") return picked ? done(picked.focus ? picked : { ...picked, focus: focusOf(picked.name, (await muscles.current) || []) }) : setError(custom.trim() ? "Tap Use to pick that name." : "Pick one first.");
     const run = { name: RUN_TYPES.find((t) => t.key === type).label, run_type: type };
     if (zone) run.zone = zone; else if (oldLimit) run.hr_max = oldLimit;
-    if (session?.race || (session?.test && type === "tempo")) Object.assign(run, session.race ? { race: true, name: session.name } : { test: true, name: session.name });
+    if (type === "race") run.race = true;
+    if (session?.test && type === "tempo") Object.assign(run, { test: true, name: session.name });
     if (byTime) {
       const lo = Number(minutes), hi = Number(minutesMax);
       if (!(lo > 0 && lo <= 600)) return setError("Add how many minutes.");
@@ -84,7 +86,7 @@ export default function SessionForm({ dow, session, tracks, templates, shoes, se
         {session && <Row label="Day"><Choices label="Day" options={DAY_CHOICES} value={day} onChange={setDay} /></Row>}
         {kind === "run" ? (
           <>
-            <Row label="Type"><Choices label="Run type" options={offeredRunTypes([session?.run_type])} value={type} onChange={setType} /></Row>
+            <Row label="Type"><Choices label="Run type" options={types} cols={typeCols(types)} value={type} onChange={setType} /></Row>
             <Row label="Plan it by"><Choices label="Plan it by" options={[{ key: false, label: "Distance" }, { key: true, label: "Time" }]} value={byTime} onChange={(v) => { setByTime(v); setError(null); }} /></Row>
             <div style={{ display: "flex", gap: 12 }}>
               {byTime ? (

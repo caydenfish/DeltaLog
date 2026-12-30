@@ -5,6 +5,16 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.46.0",
+    date: "2026-12-30",
+    items: [
+      "migration_089: run_type 'race' and runs.race_info (jsonb: effort, course, weather, half_sec, goal_sec). Runs with a race_name are converted. isRace() and isRaceSession() still accept the older shapes.",
+      "program/raceReport.js: result against the projection from the day before (4% range), best at the distance (within 3%), halves, taper (last 2 weeks against the 4 before, needs 6 logged runs), endurance, legs within 2 days, conditions, equivalents. Held back, trail and downhill races stay out of projections.",
+      "writePlan.js leadIn(): days from today to the plan's first Monday. Saved as their own program_weeks rows with sessions marked lead; planStart() and weekNumber() skip them. LeadIn.jsx opens from the week, Edit, or as part of Build my plan.",
+      "Logged races open the report instead of the form. Choices takes cols; run types use 4 a row when all 7 are on.",
+    ],
+  },
+  {
     version: "1.45.0",
     date: "2026-12-30",
     items: [

@@ -172,7 +172,7 @@ export function makePlan({ race, goalDate, from, runDays, longDay, keep = [], we
     bests.push(Math.max(0, ...picked.all.map((s) => s.distance_mi)));
 
     const sessions = picked.all;
-    if (raceWeek) sessions.push(run(raceDow, { id: `${seed}race`, name: "Race", run_type: "long", race: true, distance_mi: target.miles }));
+    if (raceWeek) sessions.push(run(raceDow, { id: `${seed}race`, name: "Race", run_type: "race", race: true, distance_mi: target.miles }));
     const taken = new Set(sessions.map((s) => s.dow));
     const kept = keep.filter((s) => (s.kind !== "run" || !taken.has(s.dow)) && toRace(s.dow) > 1).map((s) => {
       if (!isLegs(s)) return s;
@@ -213,6 +213,46 @@ function explain({ target, years, stats, N, n, taper, weekly, longest, floor, da
     keep.some((s) => s.kind === "lift") && { title: "Your lifting stays", grade: "strong", sources: ["llanos"], text: "Heavy lifting (80% of your max or more) makes runners more economical. 31 studies, 652 runners. Legs drop to about half the sets in the taper, which is coaching practice." },
   ].filter(Boolean);
   return { warnings, reasons, summary: { weeks: N, peak, long, easy } };
+}
+
+// The days between today and the plan's first Monday: easy running at what
+// they do now, their usual lifts, and fresh legs for the first hard run.
+// `first` is the plan's first week. Weeks come back marked as a lead-in.
+export const LEAD_NOTE = "Same weight, a set or two less";
+export function leadIn({ today, start, first, weekly, longest, runs = [], easyZone = 2, seed = "l" }) {
+  const must = first.filter((s) => s.kind === "run" && !s.optional);
+  const runDays = [...new Set(must.map((s) => s.dow))].sort((a, b) => a - b);
+  const longDay = must.find((s) => s.run_type === "long")?.dow;
+  const hardDow = must.filter((s) => s.test || ["tempo", "interval", "race"].includes(s.run_type)).map((s) => s.dow).sort((a, b) => a - b)[0];
+  const firstHard = addDays(start, (hardDow || 1) - 1);
+  const known = Math.max(longest, 2), ran = (day) => runs.some((r) => r.date === day);
+  const each = Math.min(known, between(half((weekly - known) / Math.max(1, runDays.length - 1)), 2, Math.max(2, half(known * 0.7))));
+  const out = [];
+  let lastLong = runs.filter((r) => Number(r.distance_mi) >= known * 0.8).map((r) => r.date).sort().pop() || "";
+  for (let monday = addDays(today, 1 - dowOf(today)); monday < start; monday = addDays(monday, 7)) {
+    const sessions = [];
+    let left = Math.max(weekly, known) - sum(runs.filter((r) => r.date >= monday && r.date <= today).map((r) => Number(r.distance_mi)));
+    for (let dow = 1; dow <= 7; dow++) {
+      const day = addDays(monday, dow - 1);
+      if (day < today) continue;
+      for (const s of first.filter((x) => x.dow === dow && (x.kind !== "run" || x.optional))) {
+        if (s.optional && s.kind === "run") continue;
+        const { note, ...rest } = s, kept = { ...rest, id: `${seed}${s.id}`, lead: true, ...(note && !LEG_NOTES.includes(note) ? { note } : {}) };
+        const legs = isLegs(s), close = daysBetween(day, firstHard) < 3;
+        sessions.push(legs ? { ...kept, note: close ? "Skip it, or keep it very light before your first hard run" : LEAD_NOTE, ...(close ? { optional: true } : {}) } : kept);
+      }
+      if (!runDays.includes(dow) || ran(day) || day === addDays(start, -1)) continue;
+      // One long run a week, 5 days or more after the last one.
+      const long = dow === longDay && left >= known && (!lastLong || daysBetween(lastLong, day) >= 5) && daysBetween(day, firstHard) >= 2;
+      const d = Math.floor((long ? known : each) * 4) / 4;
+      if (left < Math.min(2, d)) continue;
+      if (long) lastLong = day;
+      left -= d;
+      sessions.push({ id: `${seed}${dow}r`, dow, kind: "run", name: long ? "Long" : "Easy", run_type: long ? "long" : "easy", distance_mi: d, zone: easyZone, lead: true });
+    }
+    out.push({ starts_on: monday, sessions });
+  }
+  return out.filter((w) => w.sessions.length);
 }
 
 // Where someone is now, from their logged runs: average miles over the last

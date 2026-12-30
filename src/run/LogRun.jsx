@@ -1,11 +1,15 @@
 import { useState } from "react";
 import { deleteRun, saveRun } from "../program/api";
-import { SURFACES, dayLabel, defaultShoe, exactMiles, formatPace, heartTarget, runLabel, runVsLift, sessionDetail, sessionLabel, settingsOn, shoeFullName, suggestShoe, zoneOf } from "../program/plan";
+import { SURFACES, dayLabel, defaultShoe, exactMiles, formatPace, heartTarget, isRace, isRaceSession, runLabel, runVsLift, sessionDetail, sessionLabel, settingsOn, shoeFullName, suggestShoe, zoneOf } from "../program/plan";
 import { KeypadForm, NumField } from "./Keypad";
-import { offeredRunTypes } from "./runTypes";
+import { DISTANCES, distanceOf } from "../program/raceReport";
+import { offeredRunTypes, typeCols } from "./runTypes";
 import TimeFields, { toFields, toSeconds } from "./TimeFields";
 import { T, Header, Field, Choices, ErrorNote, input, hero, outline, quiet, display } from "../program/ui";
 
+const EFFORT = [{ key: "all_out", label: "All out" }, { key: "held_back", label: "Held back" }];
+const COURSE = [{ key: "flat", label: "Flat" }, { key: "hilly", label: "Hilly" }, { key: "downhill", label: "Downhill" }];
+const WEATHER = [{ key: "cool", label: "Cool" }, { key: "warm", label: "Warm" }, { key: "hot", label: "Hot" }];
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const big = { height: 56, fontFamily: display, fontSize: 24, fontWeight: 700 };
@@ -17,10 +21,16 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
   // Pairs in rotation, plus whatever a saved run was already logged with.
   const shoes = data.shoes.filter((s) => (!s.retired_at && s.in_rotation !== false) || s.id === run?.shoe_id);
   const [date, setDate] = useState(run?.date || draft.date);
-  const [type, setType] = useState(() => run?.run_type || session?.run_type || offeredRunTypes()[0].key);
+  const [type, setType] = useState(() => ((run && isRace(run)) || (!run && session && isRaceSession(session)) ? "race" : null) || run?.run_type || session?.run_type || draft.type || offeredRunTypes()[0].key);
   const [distance, setDistance] = useState(String(run?.distance_mi ?? session?.distance_mi ?? ""));
   const [time, setTime] = useState(() => toFields(run?.duration_sec));
-  const [race, setRace] = useState(run?.race_name || "");
+  const racing = type === "race";
+  // A goal set for this day in a program goes along with the race.
+  const goalFor = data.programs?.find((p) => p.goal_date === date);
+  const [race, setRace] = useState(run?.race_name || (session && isRaceSession(session) && goalFor?.name) || "");
+  const [info, setInfo] = useState(run?.race_info || {});
+  const [halfway, setHalfway] = useState(() => toFields(run?.race_info?.half_sec));
+  const tag = (k) => (v) => setInfo((x) => ({ ...x, [k]: x[k] === v ? undefined : v })); // tap again to clear
   const [hr, setHr] = useState(run?.avg_hr ? String(run.avg_hr) : "");
   const [surface, setSurface] = useState(run?.surface || "pavement");
   // Shoes follow the run type until a pair is picked by hand. A saved run
@@ -37,6 +47,7 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState(null);
 
+  const types = offeredRunTypes([type, run?.run_type, session?.run_type]);
   const mi = Number(distance);
   const total = toSeconds(time);
   const pace = mi > 0 && total > 0 ? total / mi : 0;
@@ -54,14 +65,19 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
     if (!(mi > 0 && mi < 200)) return setError("Add the distance in miles.");
     if (!(total > 0) || Number(time.s || 0) > 59) return setError("Add your time. Seconds go up to 59.");
     if (hr && (hr < 40 || hr > 240)) return setError("Average heart rate should be between 40 and 240.");
+    const half = toSeconds(halfway);
+    if (racing && half && (half >= total || Number(halfway.s || 0) > 59)) return setError("The halfway time should be less than your finish.");
+    const goal = info.goal_sec || goalFor?.people[0].goal?.goal_sec;
+    const about = Object.fromEntries(Object.entries({ ...info, half_sec: half || undefined, goal_sec: goal || undefined }).filter(([, v]) => v));
     setSaving(true); setError(null);
     const num = (v) => (v === "" ? null : Number(v));
     try {
       await saveRun(user.id, {
         ...(run ? { id: run.id } : {}), date, run_type: type, surface, distance_mi: Math.round(mi * 100) / 100, duration_sec: total,
-        avg_hr: num(hr), shoe_id: shoe || null, started_at: startedAt, notes: notes.trim(), race_name: race.trim() || null,
+        avg_hr: num(hr), shoe_id: shoe || null, started_at: startedAt, notes: notes.trim(), race_name: racing ? race.trim() || null : null,
+        ...(racing || run?.race_info ? { race_info: racing && Object.keys(about).length ? about : null } : {}),
       });
-      onDone();
+      onDone(racing ? { id: run?.id || null, date } : null);
     } catch (e) { setError(e.message); setSaving(false); }
   }
   async function remove() {
@@ -86,7 +102,13 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
           <span>{session ? <>Planned: <b style={{ color: T.text }}>{sessionLabel({ ...session, run: null })}</b>{sessionDetail(session, zones) && <span style={{ display: "block", fontSize: 13, color: T.soft }}>{sessionDetail(session, zones)}</span>}</> : dayLabel(date, { weekday: "long", month: "short", day: "numeric" })}</span>
           <input type="date" aria-label="Date" value={date} max={data.today} onChange={(e) => setDate(e.target.value)} style={{ ...input, width: 148, flexShrink: 0, padding: "0 8px" }} />
         </div>
-        <Choices label="Run type" options={offeredRunTypes([run?.run_type, session?.run_type])} value={type} onChange={setType} />
+        <Choices label="Run type" options={types} cols={typeCols(types)} value={type} onChange={(t) => { setType(t); setError(null); }} />
+        {racing && (
+          <>
+            <Field label="Race name"><input value={race} maxLength={60} onChange={(e) => { setRace(e.target.value); setError(null); }} placeholder="Colorado Half" style={input} /></Field>
+            <Choices label="Race distance" options={DISTANCES} value={distanceOf(Number(distance))?.key} onChange={(v) => setDistance(String(v))} />
+          </>
+        )}
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.7fr)", gap: 10 }}>
           <Labeled text="Distance (mi)"><NumField label="Distance in miles" value={distance} onChange={setDistance} decimals max={6} placeholder="0" style={big} /></Labeled>
           <Labeled text="Time (h : min : sec)">
@@ -108,9 +130,16 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
             <option value="">None</option>
             {shoes.map((s) => <option key={s.id} value={s.id}>{shoeFullName(s)}, {exactMiles(s.total_mi)} mi</option>)}
           </select>
-          {isDefault && <span style={{ display: "block", marginTop: 4 }}>Your default for {runLabel(type).toLowerCase()} runs</span>}
+          {isDefault && <span style={{ display: "block", marginTop: 4 }}>Your default for {racing ? "races" : `${runLabel(type).toLowerCase()} runs`}</span>}
         </Field>
-        <Field label="Race name, if it was one"><input value={race} maxLength={60} onChange={(e) => { setRace(e.target.value); setError(null); }} style={input} /></Field>
+        {racing && (
+          <>
+            <Labeled text="Time at halfway (optional)"><div style={{ maxWidth: 230 }}><TimeFields name="Halfway" value={halfway} onChange={setHalfway} /></div></Labeled>
+            <Labeled text="Effort"><Choices label="Effort" options={EFFORT} value={info.effort} onChange={tag("effort")} /></Labeled>
+            <Labeled text="Course"><Choices label="Course" options={COURSE} value={info.course} onChange={tag("course")} /></Labeled>
+            <Labeled text="Weather"><Choices label="Weather" options={WEATHER} value={info.weather} onChange={tag("weather")} /></Labeled>
+          </>
+        )}
         <Field label="Notes"><input value={notes} maxLength={500} onChange={(e) => { setNotes(e.target.value); setError(null); }} placeholder="How did it feel?" style={input} /></Field>
         {run && (confirming
           ? <div style={{ display: "flex", gap: 8 }}><button onClick={() => setConfirming(false)} style={{ ...outline, flex: 1 }}>Keep it</button><button onClick={remove} disabled={saving} style={{ ...outline, flex: 1, color: T.danger }}>Delete run</button></div>

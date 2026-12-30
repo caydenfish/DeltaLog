@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { fetchTemplates } from "../lib/queries";
 import { useBackLayer } from "../lib/backNav";
 import { endProgram, removeFromProgram, saveProgram, setOwnPlan } from "./api";
-import { MAX_WEEKS, addDays, applyChange, dayLabel, daysBetween, longRunJumps, miles, mondayOf, planWeeks, plannedMiles, sessionsUntil, zoneOf } from "./plan";
+import { MAX_WEEKS, addDays, applyChange, dayLabel, daysBetween, isLeadIn, isRaceSession, longRunJumps, miles, mondayOf, planStart, planWeeks, plannedMiles, sessionsUntil, zoneOf } from "./plan";
 import WeekEditor from "./WeekEditor";
 import BuildUp from "./BuildUp";
 import Coach from "./Coach";
+import LeadIn from "./LeadIn";
 import { T, Header, Field, Choices, ErrorNote, input, hero, outline, quiet, section, condensed } from "./ui";
 
 const dateInput = { ...input, padding: "0 8px", minWidth: 0, WebkitAppearance: "none", appearance: "none" };
@@ -14,7 +15,7 @@ const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 // The whole plan in one place: set a typical week once and it fills every
 // week up to the date, then any week can be changed. Without a date it's
 // one week that repeats. Nothing is saved until Save program.
-export default function EditProgram({ user, program, data, tracks, onCancel, onDone }) {
+export default function EditProgram({ user, program, data, tracks, openAt = null, onCancel, onDone }) {
   const { today, shoes, me } = data;
   const thisMonday = mondayOf(today);
   const canRename = !program || !program.ownPlan;
@@ -24,7 +25,7 @@ export default function EditProgram({ user, program, data, tracks, onCancel, onD
   const firstRow = program?.rawWeeks.map((w) => w.starts_on).sort()[0];
   const [from, setFrom] = useState(firstRow > thisMonday ? firstRow : thisMonday);
   const [rows, setRows] = useState(program?.rawWeeks || []);
-  const [open, setOpen] = useState(null); // null | week index | "build" | "coach"
+  const [open, setOpen] = useState(openAt); // null | week index | "build" | "coach" | "lead"
   const [templates, setTemplates] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -36,7 +37,13 @@ export default function EditProgram({ user, program, data, tracks, onCancel, onD
   const weeks = planWeeks(rows, from, goalDate);
   const planned = weeks.length > 1;
   const empty = weeks.every((w) => !w.sessions.length);
-  const numberFrom = firstRow && firstRow < from ? daysBetween(firstRow, from) / 7 : 0;
+  // Weeks are counted from the plan's own start, past weeks included.
+  const official = planStart([...(program?.rawWeeks || []).filter((w) => w.starts_on < from), ...weeks]) || from;
+  const number = (w) => daysBetween(official, w.starts_on) / 7 + 1;
+  const planOnly = weeks.filter((w) => w.starts_on >= official);
+  const hasLead = weeks.some(isLeadIn);
+  const canLead = !!goalDate && !empty && official > thisMonday;
+  const sharedWith = sharing ? program.people.filter((p, i) => i && !p.ownPlan).map((p) => p.name).join(" and ") : null;
   const goalName = name.trim() || "Your date";
   const cancel = () => (dirty && !leaving ? setLeaving(true) : onCancel());
   useBackLayer(1, cancel, 30);
@@ -68,16 +75,26 @@ export default function EditProgram({ user, program, data, tracks, onCancel, onD
   }
 
   if (open === "build") return <BuildUp weeks={weeks} onCancel={() => setOpen(null)} onApply={(next) => { change(next); setOpen(null); }} />;
+  if (open === "lead") {
+    return (
+      <LeadIn
+        data={data} start={official} first={weeks.find((w) => w.starts_on === official)?.sessions || []} tracks={tracks} sharingWith={sharedWith}
+        onCancel={() => setOpen(null)}
+        onApply={(lead) => { setFrom(thisMonday); change([...lead, ...planOnly]); setOpen(null); }}
+      />
+    );
+  }
   if (open === "coach") {
     return (
       <Coach
-        data={data} program={program} weeks={weeks} goalDate={goalDate} templates={templates} tracks={tracks} sharingWith={sharing ? program.people.filter((p, i) => i && !p.ownPlan).map((p) => p.name).join(" and ") : null}
+        data={data} program={program} weeks={weeks} goalDate={goalDate} templates={templates} tracks={tracks} sharingWith={sharedWith}
         onCancel={() => setOpen(null)}
         onApply={(made) => {
           // Weeks before the new start keep what they had.
           if (canRename) { setGoalDate(made.goalDate); if (!name.trim()) setName(made.name); }
-          if (!program) setFrom(made.from);
-          change([...(program ? weeks.filter((w) => w.starts_on < made.from) : []), ...made.weeks]); setOpen(null);
+          const started = program && official <= thisMonday; // then the weeks before are real training
+          if (!started) setFrom(made.lead.length ? thisMonday : made.from);
+          change([...(started ? weeks.filter((w) => w.starts_on < made.from) : made.lead), ...made.weeks]); setOpen(null);
         }}
       />
     );
@@ -87,8 +104,8 @@ export default function EditProgram({ user, program, data, tracks, onCancel, onD
     const first = empty;
     return (
       <WeekEditor
-        title={!planned || first ? "TYPICAL WEEK" : `WEEK ${numberFrom + open + 1}`} week={w} goalDate={planned && !first ? goalDate : null} goalName={goalName}
-        more={open < weeks.length - 1} first={first || !planned} tracks={tracks} templates={templates} shoes={shoes} settings={me.settings}
+        title={!planned || first ? "TYPICAL WEEK" : isLeadIn(w) || number(w) < 1 ? "LEAD-IN" : `WEEK ${number(w)}`} week={w} goalDate={planned && !first ? goalDate : null} goalName={goalName}
+        more={open < weeks.length - 1 && !isLeadIn(w)} first={first || !planned} tracks={tracks} templates={templates} shoes={shoes} settings={me.settings}
         onCancel={() => setOpen(null)} onDone={(sessions, later) => weekDone(open, sessions, later)}
       />
     );
@@ -99,7 +116,7 @@ export default function EditProgram({ user, program, data, tracks, onCancel, onD
   const top = Math.max(1, ...runMiles);
   const recent = Math.max(0, ...me.runs.filter((r) => r.date > addDays(today, -30)).map((r) => Number(r.distance_mi)));
   const jumps = planned && tracks.run ? longRunJumps(weeks, goalDate, recent) : [];
-  const canBuild = weeks.length >= 3 && tracks.run && weeks[0].sessions.some((s) => s.kind === "run" && s.run_type === "long" && s.distance_mi > 0 && !s.optional);
+  const canBuild = weeks.length >= 3 && !hasLead && tracks.run && weeks[0].sessions.some((s) => s.kind === "run" && s.run_type === "long" && s.distance_mi > 0 && !s.optional);
   // Limits typed as beats, from before plans used zones.
   const inBeats = (s) => s.kind === "run" && s.hr_max && !s.zone;
   const fixed = me.settings.hr_zones?.length > 1 ? weeks.reduce((n, w) => n + w.sessions.filter(inBeats).length, 0) : 0;
@@ -117,11 +134,11 @@ export default function EditProgram({ user, program, data, tracks, onCancel, onD
             <Field label="Race or goal date"><input type="date" value={goalDate} min={today} onChange={(e) => { setGoalDate(e.target.value); setDirty(true); setError(null); }} style={dateInput} /></Field>
           </div>
         )}
-        {!program && <div style={{ marginTop: 12 }}><div style={{ marginBottom: 4, fontSize: 12.5, color: T.soft }}>Starts</div><Choices label="Starts" options={nextMondays.map(([label, key]) => ({ key, label }))} value={from} onChange={setStart} /></div>}
+        {!program && !hasLead && <div style={{ marginTop: 12 }}><div style={{ marginBottom: 4, fontSize: 12.5, color: T.soft }}>Starts</div><Choices label="Starts" options={nextMondays.map(([label, key]) => ({ key, label }))} value={from} onChange={setStart} /></div>}
         <div style={{ margin: "12px 0 10px", fontSize: 13.5, lineHeight: 1.45, color: T.soft }}>
           {!goalDate ? `${tracks.run ? "Build a plan from a few questions, or write" : "Write"} your own. With a date you plan every week up to it. Without one, a single week repeats.`
             : empty ? `Answer a few questions and every week gets written for you. Or set up a typical week. It fills all ${count(weeks.length, "week")} to ${dayLabel(goalDate)}, then you can change any of them.`
-              : `${count(weeks.length, "week")} to ${dayLabel(goalDate)}. Tap a week to change it.${weeks.length === MAX_WEEKS ? " That's the most a plan can hold." : ""}`}
+              : `${count(planOnly.length, "week")} to ${dayLabel(goalDate)}${hasLead ? ", after a lead-in" : ""}. Tap a week to change it.${weeks.length === MAX_WEEKS ? " That's the most a plan can hold." : ""}`}
           {sharing && ` Changes show up for ${program.people.filter((p, i) => i && !p.ownPlan).map((p) => p.name).join(" and ")} too.`}{program?.ownPlan && " This is your separate plan. The shared one doesn't change."}
         </div>
         {empty ? (
@@ -137,18 +154,19 @@ export default function EditProgram({ user, program, data, tracks, onCancel, onD
                 {canBuild && <button onClick={() => setOpen("build")} style={{ ...outline, flex: 1, padding: 0 }}>Just grow the miles</button>}
               </div>
             )}
+            {canLead && <button onClick={() => setOpen("lead")} style={{ ...outline, width: "100%", marginBottom: 8 }}>{hasLead ? "Redo the days before it starts" : "Plan the days before it starts"}</button>}
             {fixed > 0 && <button onClick={toZones} style={{ ...outline, width: "100%", marginBottom: 8, fontSize: 15 }}>Switch {count(fixed, "bpm limit")} to zones</button>}
             <div style={{ borderTop: `1px solid ${T.line}` }}>
               {weeks.map((w, i) => {
                 const lifts = shown[i].filter((s) => s.kind === "lift").length, runs = shown[i].filter((s) => s.kind === "run"), other = shown[i].filter((s) => s.kind === "other").length;
                 const parts = [lifts && count(lifts, "lift"), runs.length && count(runs.length, "run"), other && `${other} other`].filter(Boolean).join(", ") || "Rest";
-                const longest = Math.max(0, ...runs.filter((s) => !s.optional && !s.race).map((s) => Number(s.distance_mi) || 0));
+                const longest = Math.max(0, ...runs.filter((s) => !s.optional && !isRaceSession(s)).map((s) => Number(s.distance_mi) || 0));
                 return (
                   <button key={w.starts_on} onClick={() => setOpen(i)} style={{ width: "100%", minHeight: 58, padding: "8px 0", display: "grid", gridTemplateColumns: planned ? "34px minmax(0, 1fr) auto" : "minmax(0, 1fr) auto", columnGap: 8, alignItems: "center", border: "none", borderBottom: `1px solid ${T.surface2}`, background: "none", color: T.text, fontFamily: "inherit", textAlign: "left" }}>
-                    {planned && <span style={{ ...section, color: w.starts_on === thisMonday ? T.accent : T.soft }}>{numberFrom + i + 1}</span>}
+                    {planned && <span style={{ ...section, color: w.starts_on === thisMonday ? T.accent : T.soft }}>{number(w) < 1 ? "–" : number(w)}</span>}
                     <span style={{ minWidth: 0 }}>
                       <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>{planned ? `${dayLabel(w.starts_on)} to ${dayLabel(addDays(w.starts_on, 6) > goalDate ? goalDate : addDays(w.starts_on, 6))}` : "Every week"}</span>
-                      <span style={{ display: "block", fontSize: 13, color: T.soft }}>{parts}</span>
+                      <span style={{ display: "block", fontSize: 13, color: T.soft }}>{number(w) < 1 ? `Lead-in: ${parts}` : parts}</span>
                       {jumps[i] > 0 && <span style={{ display: "block", fontSize: 12.5, color: T.amber }}>Longest run is {jumps[i]}% up</span>}
                     </span>
                     {runs.length > 0 && (

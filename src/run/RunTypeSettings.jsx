@@ -10,6 +10,7 @@ const ABOUT = {
   tempo: "Steady and hard, around threshold",
   interval: "Fast repeats with rest between",
   strides: "Short, quick pickups",
+  race: "Races and hard time trials, with a report after",
 };
 
 // Turns run types on or off. Saves as you tap; at least one stays on.

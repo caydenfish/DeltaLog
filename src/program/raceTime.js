@@ -1,7 +1,7 @@
 // Race projections: what someone would run today, what they're likely to
 // run on race day, and how likely a goal is. No network and no React.
 // Sources are in sources.js.
-import { addDays, dayLabel, daysBetween } from "./plan";
+import { addDays, dayLabel, daysBetween, isRace, isRaceSession } from "./plan";
 
 const RIEGEL = 1.06;
 // Riegel's formula was a median 10 minutes too fast over the marathon.
@@ -17,11 +17,12 @@ const MIN_TREND_DAYS = 28;
 export const project = (miles, sec, raceMiles) => sec * (raceMiles / miles) ** RIEGEL + (raceMiles > 20 && miles < 20 ? MARATHON_EXTRA : 0);
 
 // Everything that shows what someone can do flat out: 30-minute tests and
-// races. Easy runs don't, and trail races aren't comparable. The formula
+// races. Easy runs don't, and neither do races held back in, on trails or
+// downhill. The formula
 // covers efforts from 3.5 to 230 minutes.
 export function effortsFor(person, handAdded = []) {
   const tests = (person.zoneHistory || []).filter((h) => h.test_miles > 0).map((h) => ({ date: h.starts_on, label: "Zone test", miles: Number(h.test_miles), sec: 1800 }));
-  const races = person.runs.filter((r) => r.race_name && r.surface !== "trail").map((r) => ({ date: r.date, label: r.race_name, miles: Number(r.distance_mi), sec: r.duration_sec }));
+  const races = person.runs.filter((r) => isRace(r) && r.surface !== "trail" && r.race_info?.effort !== "held_back" && r.race_info?.course !== "downhill").map((r) => ({ date: r.date, label: r.race_name || "Race", miles: Number(r.distance_mi), sec: r.duration_sec }));
   const added = handAdded.filter((r) => r.distance_mi > 0 && !races.some((x) => x.date === r.date)).map((r) => ({ date: r.date, label: r.name, miles: Number(r.distance_mi), sec: r.duration_sec }));
   // Races under a 5K say little about a long one.
   return [...tests, ...[...races, ...added].filter((e) => e.miles >= 2.9)].filter((e) => e.sec >= 210 && e.sec <= 13800).sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -29,7 +30,9 @@ export function effortsFor(person, handAdded = []) {
 
 // The distance being raced: the plan's race day, else what they picked.
 export function raceMilesFor(person) {
-  const race = person.weeks.flatMap((w) => w.sessions || []).find((s) => s.race);
+  // A plan can have tune-up races, so the one on the goal date leads.
+  const races = person.weeks.flatMap((w) => (w.sessions || []).filter(isRaceSession).map((s) => ({ ...s, date: addDays(w.starts_on, s.dow - 1) }))).sort((a, b) => (a.date < b.date ? 1 : -1));
+  const race = races.find((s) => s.date === person.program?.goal_date) || races[0];
   return Number(race?.distance_mi || person.goal?.race_miles) || null;
 }
 

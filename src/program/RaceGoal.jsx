@@ -65,7 +65,7 @@ export default function RaceGoal({ user, program, me, races, today, onClose, onS
             {raceMiles > 10 && longest < raceMiles * 0.6 && <Note>Your longest run in the last 8 weeks is {exactMiles(longest)} mi. These times only hold once you've built up the long run.</Note>}
           </section>
         ) : (
-          <div style={{ fontSize: 14.5, lineHeight: 1.5, color: T.label }}>{raceMiles ? "To project your time, the app needs one hard effort. Do the 30-minute test in Settings, Heart rate zones, and enter how far you got. Or log a race of 5K or longer and give it a name." : "Pick your distance to see where you stand."}</div>
+          <div style={{ fontSize: 14.5, lineHeight: 1.5, color: T.label }}>{raceMiles ? "To project your time, the app needs one hard effort. Do the 30-minute test in Settings, Heart rate zones, and enter how far you got. Or log a run with the type Race, 5K or longer." : "Pick your distance to see where you stand."}</div>
         )}
         <section>
           <Label>Goal time (hours, minutes, seconds)</Label>
@@ -109,7 +109,7 @@ export default function RaceGoal({ user, program, me, races, today, onClose, onS
 }
 
 // Projected time at each effort, lower is faster, with the goal as a line.
-function Trend({ efforts, goal }) {
+export function Trend({ efforts, goal, note }) {
   const W = 320, H = 96, pad = 10;
   const ys = [...efforts.map((e) => e.projected), ...(goal ? [goal] : [])], lo = Math.min(...ys), hi = Math.max(...ys);
   const days = Math.max(1, daysBetween(efforts[0].date, efforts[efforts.length - 1].date));
@@ -122,7 +122,7 @@ function Trend({ efforts, goal }) {
         <polyline points={efforts.map((e) => `${x(e)},${y(e.projected)}`).join(" ")} fill="none" stroke={T.accent} strokeWidth="2" />
         {efforts.map((e, i) => <circle key={i} cx={x(e)} cy={y(e.projected)} r="4" fill={T.accent} />)}
       </svg>
-      <div style={{ marginBottom: 4, fontSize: 12.5, color: T.soft }}>Projected race time. Lower is faster.{goal ? " The dashed line is your goal." : ""}</div>
+      <div style={{ marginBottom: 4, fontSize: 12.5, color: T.soft }}>{note || "Projected race time. Lower is faster."}{goal ? " The dashed line is your goal." : ""}</div>
     </>
   );
 }

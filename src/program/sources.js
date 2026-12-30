@@ -24,11 +24,19 @@ export const SOURCES = {
   vickers: { cite: "Vickers and Vertosick, BMC Sports Sci Med Rehabil, 2016", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC5000509/" },
   alvero: { cite: "Alvero-Cruz et al., Frontiers in Physiology, 2019", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6848386/" },
   nuuttila22: { cite: "Nuuttila et al., Med Sci Sports Exerc, 2022", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC9473708/" },
+  elhelou: { cite: "El Helou et al., PLoS ONE, 2012", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3359364/" },
   ristanovic: { cite: "Ristanović et al., Frontiers in Psychology, 2023", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC10771621/" },
 };
 
+export const LEAD_SCIENCE = [
+  { title: "Everything easy", grade: "practice", sources: [], text: "A few days is too short to get fitter, but long enough to start tired. Coaches keep these days light so the first hard session is a good one." },
+  { title: "No farther than you've been", grade: "some", sources: ["frandsen"], text: "The long run stops at your longest of the last 30 days. Going over 10% past it came with about 64% more injuries across 5,205 runners." },
+  { title: "Legs well before the first hard run", grade: "some", sources: ["silva"], text: "Leg training can leave runners sore and shorten how long they last for a day or two, so legs inside 3 days of the first hard run become optional." },
+  { title: "No run the day before you start", grade: "practice", sources: [], text: "So you start fresh. It's a judgment call, not something that's been tested." },
+];
+
 export const RACE_SCIENCE = [
-  { title: "How today's time is worked out", grade: "some", sources: ["vickers"], text: "Riegel's formula turns one hard effort into a time at another distance. In a survey of 2,303 runners it held up through the half marathon. For half of marathoners it was at least 10 minutes too fast, so we add 10 minutes there. The best zone test or race (5K or longer) of your last 8 weeks counts, since a bad day can hide fitness." },
+  { title: "How today's time is worked out", grade: "some", sources: ["vickers"], text: "Riegel's formula turns one hard effort into a time at another distance. In a survey of 2,303 runners it held up through the half marathon. For half of marathoners it was at least 10 minutes too fast, so we add 10 minutes there. The best zone test or race (5K or longer) of your last 8 weeks counts, since a bad day can hide fitness. Races you held back in, trail races and downhill ones don't." },
   { title: "Why it's a range", grade: "some", sources: ["alvero"], text: "When 23 recreational men were tested with a 12-minute run, their half marathon predictions were typically off by about 4%. That's the range here: about 2 in 3 results should land inside it. Heat, hills and a bad night can still put you outside." },
   { title: "How much you might improve", grade: "some", sources: ["nuuttila22"], text: "30 recreational runners trained for 12 weeks. 10K times fell 2.9% on a fixed plan and 6.2% when training was adjusted to recovery. We start from 2.9%, never assume more than 6.2%, and stop counting at 12 weeks. It was a small study over 10K, so for other distances it's a best guess." },
   { title: "Your own trend takes over", grade: "practice", sources: [], text: "Once your tests or races span 4 weeks, your own rate of change starts replacing the study's. After 8 weeks it counts for half. The weighting is our judgment." },
