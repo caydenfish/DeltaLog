@@ -1750,7 +1750,7 @@ export async function resetAllUserData(userId) {
 
   // Program data (migration_080). Runs go before shoes; weeks go with
   // their program. A table that doesn't exist yet has nothing to clear.
-  for (const table of ["runs", "shoes", "run_settings", "program_checks", "programs", "template_groups"]) {
+  for (const table of ["runs", "shoe_races", "shoes", "run_settings", "program_checks", "programs", "template_groups"]) {
     const { error: programErr } = await supabase.from(table).delete().eq("user_id", userId);
     if (programErr && programErr.code !== "PGRST205" && programErr.code !== "42P01") throw programErr;
   }

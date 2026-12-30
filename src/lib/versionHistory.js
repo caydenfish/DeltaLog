@@ -5,6 +5,34 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.42.0",
+    date: "2026-12-30",
+    items: [
+      "Climb is gone from LogRun and the export. runs.elevation_ft and its data stay, and editing a run leaves the value alone.",
+      "Heart rate zones only open from Settings > Run; the section on the Run tab is removed.",
+    ],
+  },
+  {
+    version: "1.41.0",
+    date: "2026-12-30",
+    items: [
+      "migration_086: shoes.name is nullable (a nickname), retired_as, retired_reason; runs.race_name; new table shoe_races.",
+      "Shoes.jsx is the list (grouped by run type or brand, kept in prefs.shoesBy); ShoeScreen.jsx is one pair, with GoneForm (retired or sold) and RaceForm. Races added by hand never add miles.",
+      "RunRow.jsx is a one-line run. The Run tab shows 3; AllRuns.jsx has the rest by month with totals.",
+      "TimeFields.jsx is the hours, minutes, seconds entry shared by LogRun and RaceForm.",
+    ],
+  },
+  {
+    version: "1.40.0",
+    date: "2026-12-30",
+    items: [
+      "migration_085: 'recovery' run type. New session fields minutes, minutes_max, hr_max, optional and note live in program_weeks.sessions.",
+      "Optional sessions: status 'skipped' instead of 'missed', left out of planned counts, planned miles and jump flags, matched after planned ones, never used for make-ups. Done ones still count.",
+      "buildUp takes `most`, the biggest week's miles; the other runs grow by a fixed percentage a step to reach it. Timed runs change only in easier and taper weeks.",
+      "Heads-ups: over a session's heart rate limit (takes the place of the zone check for that run), and legs the day before a long run.",
+    ],
+  },
+  {
     version: "1.39.0",
     date: "2026-12-30",
     items: [

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { colorFor } from "../lib/social";
 import { BTN_TEXT, BTN_RADIUS, BTN_HERO, notch } from "../lib/buttons";
 import { IconChevronLeft, IconChevronRight } from "../Icons";
-import { addDays, dayLabel, defaultShoe, miles, mondayOf, PROGRESS_WEEKS, resolveWeek, weekNumber } from "./plan";
+import { addDays, dayLabel, defaultShoe, miles, mondayOf, PROGRESS_WEEKS, resolveWeek, shoeName, weekNumber } from "./plan";
 import { T, TINT, StatusDot, outline, quiet, condensed } from "./ui";
 
 const rowText = { minWidth: 0, overflowWrap: "anywhere", lineHeight: 1.3 };
@@ -28,7 +28,7 @@ export default function WeekTab({ program, today, shoes, tracks, busy, onOpen, o
   const canOpen = (s) => s.date <= today && !(s.kind === "lift" && s.lift);
   const item = (s) => {
     const style = { flex: "1 1 40%", minWidth: 0, minHeight: 44, display: "flex", alignItems: "center", gap: 8, padding: 0, border: "none", background: "none", textAlign: "left", fontFamily: "inherit", fontSize: 14, color: s.done ? T.soft : T.text };
-    const inner = <><StatusDot status={s.status} /><span style={rowText}>{s.label}</span></>;
+    const inner = <><StatusDot status={s.status} /><span style={rowText}>{s.label}{s.detail && <span style={{ display: "block", fontSize: 12, color: T.soft }}>{s.detail}</span>}</span></>;
     return canOpen(s) ? <button key={s.id} disabled={busy} onClick={() => onOpen(s)} style={style}>{inner}</button> : <div key={s.id} style={style}>{inner}</div>;
   };
 
@@ -67,7 +67,7 @@ export default function WeekTab({ program, today, shoes, tracks, busy, onOpen, o
                         {s.kind === "lift"
                           ? <button aria-label={`Mark ${s.label} done`} disabled={busy} onClick={() => onOpen(s)} style={{ flexShrink: 0, width: 44, height: 44, margin: "0 -13px", padding: 0, border: "none", background: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><StatusDot status="open" /></button>
                           : <StatusDot status="open" />}
-                        <span style={{ ...rowText, flex: 1, fontSize: 15, fontWeight: 600 }}>{s.label}{s.kind === "run" && defaultShoe(shoes, s.run_type) && <span style={{ display: "block", fontSize: 13, fontWeight: 400, color: T.soft }}>Wear {defaultShoe(shoes, s.run_type).name}</span>}</span>
+                        <span style={{ ...rowText, flex: 1, fontSize: 15, fontWeight: 600 }}>{s.label}{s.detail && <span style={{ display: "block", fontSize: 13, fontWeight: 400, color: T.soft }}>{s.detail}</span>}{s.kind === "run" && defaultShoe(shoes, s.run_type) && <span style={{ display: "block", fontSize: 13, fontWeight: 400, color: T.soft }}>Wear {shoeName(defaultShoe(shoes, s.run_type))}</span>}</span>
                         {s.kind === "lift"
                           ? <button onClick={() => onStartLift(s)} style={{ flexShrink: 0, width: 116, height: 44, border: "none", background: T.accent, color: T.bg, fontSize: 15, fontWeight: 700, ...BTN_HERO, clipPath: notch(10) }}>Start</button>
                           : <button onClick={() => onOpen(s)} style={{ ...outline, flexShrink: 0, width: 116, padding: 0 }}>Log run</button>}

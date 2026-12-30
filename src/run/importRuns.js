@@ -43,7 +43,8 @@ function typeFromTitle(title = "") {
   if (/\b(tempo|threshold)\b/i.test(title)) return "tempo";
   if (/\bstrides\b/i.test(title)) return "strides";
   if (/\blong run\b/i.test(title)) return "long";
-  if (/\b(easy|recovery)\b/i.test(title)) return "easy";
+  if (/\b(recovery|shakeout)\b/i.test(title)) return "recovery";
+  if (/\beasy\b/i.test(title)) return "easy";
   return "other"; // never guessed from pace or distance
 }
 function surfaceFrom(kind = "") {

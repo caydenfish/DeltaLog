@@ -1,18 +1,16 @@
-import { useState } from "react";
 import { InlineLoading } from "../LoadingSpinner";
-import { IconChevronRight } from "../Icons";
-import { DAYS, dayLabel, dowOf, easyLimit, defaultShoe, exactMiles, formatPace, progressFor, runLabel, surfaceLabel, todaysSessions, zoneOf } from "../program/plan";
-import { T, ErrorNote, Header, hero, outline, section } from "../program/ui";
-import { KeypadForm } from "./Keypad";
+import { defaultShoe, progressFor, shoeName, todaysSessions } from "../program/plan";
+import { T, ErrorNote, Header, hero, outline, quiet, section } from "../program/ui";
 import MilesChart from "./MilesChart";
+import RunRow from "./RunRow";
 import Shoes from "./Shoes";
 
-const PAGE = 8;
+const RECENT = 3;
+export const newestFirst = (runs) => [...runs].sort((a, b) => b.date.localeCompare(a.date) || (b.started_at || b.created_at || "").localeCompare(a.started_at || a.created_at || ""));
 
 // Everything about running, whether or not it's part of a program.
-export default function RunTab({ user, training, onLogRun, onOpenZones }) {
+export default function RunTab({ user, training, onLogRun, onAllRuns }) {
   const { data, error, reload } = training;
-  const [shown, setShown] = useState(PAGE);
 
   if (!data) {
     return (
@@ -26,19 +24,18 @@ export default function RunTab({ user, training, onLogRun, onOpenZones }) {
   }
   const { me, today, shoes, programs } = data;
   const zones = me.settings.hr_zones;
-  const runs = [...me.runs].sort((a, b) => b.date.localeCompare(a.date) || (b.started_at || b.created_at || "").localeCompare(a.started_at || a.created_at || ""));
+  const runs = newestFirst(me.runs);
   const planned = todaysSessions(programs, today).find((s) => s.kind === "run" && !s.done);
   const plannedShoe = planned && defaultShoe(shoes, planned.run_type);
-  const limit = easyLimit(me.settings);
 
   return (
     <>
       <Header title="RUN" />
-      <KeypadForm style={{ padding: "16px 16px 24px", display: "flex", flexDirection: "column", gap: 22 }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 16px 24px", display: "flex", flexDirection: "column", gap: 22 }}>
         <ErrorNote>{error}</ErrorNote>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <button onClick={() => onLogRun({ date: today, session: planned || null, run: null })} style={hero}>Log run</button>
-          {planned && <div style={{ textAlign: "center", fontSize: 13.5, color: T.soft }}>Planned today: <b style={{ color: T.text }}>{planned.label}</b>{plannedShoe && <> in {plannedShoe.name}</>}</div>}
+          {planned && <div style={{ textAlign: "center", fontSize: 13.5, color: T.soft }}>Planned today: <b style={{ color: T.text }}>{planned.label}</b>{plannedShoe && <> in {shoeName(plannedShoe)}</>}</div>}
         </div>
         {runs.length > 0 && (
           <section>
@@ -49,32 +46,11 @@ export default function RunTab({ user, training, onLogRun, onOpenZones }) {
         <section>
           <h2 style={section}>Recent runs</h2>
           {runs.length === 0 && <div style={{ marginTop: 4, fontSize: 13.5, lineHeight: 1.45, color: T.soft }}>None yet. Log any run here. If it's in your program, it ticks off there too.</div>}
-          {runs.slice(0, shown).map((r) => {
-            const z = zoneOf(r.avg_hr, zones);
-            return (
-              <button key={r.id} onClick={() => onLogRun({ date: r.date, session: null, run: r })} style={{ width: "100%", minHeight: 56, padding: "6px 0", display: "flex", alignItems: "center", gap: 10, border: "none", borderBottom: `1px solid ${T.surface2}`, background: "none", color: T.text, fontFamily: "inherit", textAlign: "left" }}>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>{exactMiles(r.distance_mi)} mi {runLabel(r.run_type).toLowerCase()}</span>
-                  <span style={{ display: "block", fontSize: 13, color: T.soft }}>{DAYS[dowOf(r.date) - 1]}, {dayLabel(r.date, r.date.slice(0, 4) === today.slice(0, 4) ? undefined : { month: "short", day: "numeric", year: "numeric" })}{r.surface !== "pavement" && ` · ${surfaceLabel(r.surface)}`}</span>
-                </span>
-                <span style={{ textAlign: "right" }}>
-                  <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>{formatPace(r.duration_sec / r.distance_mi)} /mi</span>
-                  <span style={{ display: "block", fontSize: 13, color: T.soft }}>{r.avg_hr ? `${r.avg_hr} bpm${z ? ` · Z${z}` : ""}` : "\u00A0"}</span>
-                </span>
-              </button>
-            );
-          })}
-          {runs.length > shown && <button onClick={() => setShown((n) => n + 20)} style={{ ...outline, width: "100%", marginTop: 10 }}>Show more</button>}
+          {runs.slice(0, RECENT).map((r) => <RunRow key={r.id} run={r} zones={zones} onOpen={(run) => onLogRun({ date: run.date, session: null, run })} />)}
+          {runs.length > RECENT && <button onClick={onAllRuns} style={{ ...quiet, height: 40, padding: 0, fontSize: 14 }}>All {runs.length.toLocaleString()} runs</button>}
         </section>
-        <Shoes user={user} shoes={shoes} reload={reload} />
-        <section>
-          <h2 style={section}>Heart rate zones</h2>
-          <button onClick={() => onOpenZones()} style={{ width: "100%", minHeight: 52, marginTop: 6, padding: "8px 14px", display: "flex", alignItems: "center", gap: 10, border: `1px solid ${T.line}`, borderRadius: 12, background: T.surface, color: T.text, fontFamily: "inherit", fontSize: 14, textAlign: "left" }}>
-            <span style={{ flex: 1 }}>{zones.length ? `${zones.length} zones, easy up to ${limit} bpm` : "Add your zones"}</span>
-            <IconChevronRight size={16} style={{ color: T.soft }} />
-          </button>
-        </section>
-      </KeypadForm>
+        <Shoes user={user} data={data} reload={reload} />
+      </div>
     </>
   );
 }

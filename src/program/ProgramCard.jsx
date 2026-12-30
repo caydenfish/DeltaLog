@@ -1,11 +1,15 @@
 import { colorFor, displayName } from "../lib/social";
 import { BTN_HERO, notch } from "../lib/buttons";
 import { IconChevronRight } from "../Icons";
-import { dayLabel, daysBetween, defaultShoe, dowOf, miles, mondayOf, resolveWeek, weekNumber } from "./plan";
+import { dayLabel, daysBetween, defaultShoe, dowOf, miles, mondayOf, resolveWeek, shoeName, weekNumber } from "./plan";
 import { T, StatusDot, outline, condensed, display } from "./ui";
 
 // A day's dot on the week strip: missed beats open beats done.
-const dayStatus = (items) => (!items.length ? null : items.some((s) => s.status === "missed") ? "missed" : items.every((s) => s.done) ? "done" : "open");
+const dayStatus = (all) => {
+  // Something optional only shows when it's all there is.
+  const items = all.some((s) => !s.optional) ? all.filter((s) => !s.optional || s.done) : all;
+  return !items.length ? null : items.some((s) => s.status === "missed") ? "missed" : items.every((s) => s.done) ? "done" : items.every((s) => s.status === "skipped") ? "skipped" : "open";
+};
 
 // Home's Program card: where you are in the plan, what's on today and how
 // everyone in it is doing this week.
@@ -55,7 +59,7 @@ export default function ProgramCard({ data, showPeople, onOpen, onStartLift, onL
               return (
                 <div key={s.id} style={{ minHeight: 48, display: "flex", alignItems: "center", gap: 10 }}>
                   <StatusDot status={s.status} />
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, overflowWrap: "anywhere", color: s.done ? T.soft : T.text }}>{s.label}{shoe && <span style={{ display: "block", fontSize: 13, fontWeight: 400, color: T.soft }}>Wear {shoe.name}</span>}</span>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, overflowWrap: "anywhere", color: s.done ? T.soft : T.text }}>{s.label}{s.detail && <span style={{ display: "block", fontSize: 13, fontWeight: 400, color: T.soft }}>{s.detail}</span>}{shoe && <span style={{ display: "block", fontSize: 13, fontWeight: 400, color: T.soft }}>Wear {shoeName(shoe)}</span>}</span>
                   {!s.done && s.kind === "lift" && <button onClick={() => onStartLift(s)} style={{ flexShrink: 0, width: 104, height: 44, border: "none", background: T.accent, color: T.bg, fontSize: 15, fontWeight: 700, ...BTN_HERO, clipPath: notch(10) }}>Start</button>}
                   {!s.done && s.kind === "run" && <button onClick={() => onLogRun(s)} style={{ ...outline, flexShrink: 0, width: 104, padding: 0 }}>Log run</button>}
                 </div>

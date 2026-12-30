@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { fetchTemplates } from "../lib/queries";
 import { useBackLayer } from "../lib/backNav";
 import { endProgram, removeFromProgram, saveProgram, setOwnPlan } from "./api";
-import { MAX_WEEKS, addDays, applyChange, dayLabel, daysBetween, longRunJumps, miles, mondayOf, planWeeks, sessionsUntil } from "./plan";
+import { MAX_WEEKS, addDays, applyChange, dayLabel, daysBetween, longRunJumps, miles, mondayOf, planWeeks, plannedMiles, sessionsUntil } from "./plan";
 import WeekEditor from "./WeekEditor";
 import BuildUp from "./BuildUp";
 import { T, Header, Field, Choices, ErrorNote, input, hero, outline, quiet, section, condensed } from "./ui";
@@ -80,11 +80,11 @@ export default function EditProgram({ user, program, data, tracks, onCancel, onD
   }
 
   const shown = weeks.map((w) => sessionsUntil(w, goalDate).filter((s) => tracks[s.kind] !== false));
-  const runMiles = shown.map((l) => l.filter((s) => s.kind === "run").reduce((n, s) => n + (Number(s.distance_mi) || 0), 0));
+  const runMiles = shown.map(plannedMiles);
   const top = Math.max(1, ...runMiles);
   const recent = Math.max(0, ...me.runs.filter((r) => r.date > addDays(today, -30)).map((r) => Number(r.distance_mi)));
   const jumps = planned && tracks.run ? longRunJumps(weeks, goalDate, recent) : [];
-  const canBuild = weeks.length >= 3 && tracks.run && weeks[0].sessions.some((s) => s.kind === "run" && s.run_type === "long" && s.distance_mi > 0);
+  const canBuild = weeks.length >= 3 && tracks.run && weeks[0].sessions.some((s) => s.kind === "run" && s.run_type === "long" && s.distance_mi > 0 && !s.optional);
   const others = (program?.people || []).slice(1).filter((p) => p.weeks.length && (p.ownPlan || program.ownPlan));
   const nextMondays = [["This week", thisMonday], ["Next week", addDays(thisMonday, 7)], ["In 2 weeks", addDays(thisMonday, 14)]];
 
@@ -107,12 +107,12 @@ export default function EditProgram({ user, program, data, tracks, onCancel, onD
         </div>
         {empty ? <button onClick={() => setOpen(0)} style={{ ...outline, width: "100%", height: 52 }}>Set up a typical week</button> : (
           <>
-            {canBuild && <button onClick={() => setOpen("build")} style={{ ...outline, width: "100%", marginBottom: 8 }}>Build up the long run</button>}
+            {canBuild && <button onClick={() => setOpen("build")} style={{ ...outline, width: "100%", marginBottom: 8 }}>Build up the miles</button>}
             <div style={{ borderTop: `1px solid ${T.line}` }}>
               {weeks.map((w, i) => {
                 const lifts = shown[i].filter((s) => s.kind === "lift").length, runs = shown[i].filter((s) => s.kind === "run"), other = shown[i].filter((s) => s.kind === "other").length;
                 const parts = [lifts && count(lifts, "lift"), runs.length && count(runs.length, "run"), other && `${other} other`].filter(Boolean).join(", ") || "Rest";
-                const longest = Math.max(0, ...runs.map((s) => Number(s.distance_mi) || 0));
+                const longest = Math.max(0, ...runs.filter((s) => !s.optional).map((s) => Number(s.distance_mi) || 0));
                 return (
                   <button key={w.starts_on} onClick={() => setOpen(i)} style={{ width: "100%", minHeight: 58, padding: "8px 0", display: "grid", gridTemplateColumns: planned ? "34px minmax(0, 1fr) auto" : "minmax(0, 1fr) auto", columnGap: 8, alignItems: "center", border: "none", borderBottom: `1px solid ${T.surface2}`, background: "none", color: T.text, fontFamily: "inherit", textAlign: "left" }}>
                     {planned && <span style={{ ...section, color: w.starts_on === thisMonday ? T.accent : T.soft }}>{numberFrom + i + 1}</span>}

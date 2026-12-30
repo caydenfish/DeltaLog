@@ -43,7 +43,7 @@ export function Field({ label, children, style }) {
 
 export function Choices({ options, value, onChange, label }) {
   return (
-    <div role="group" aria-label={label} style={{ display: "grid", gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`, gap: 6 }}>
+    <div role="group" aria-label={label} style={{ display: "grid", gridTemplateColumns: `repeat(${options.length === 6 ? 3 : options.length}, minmax(0, 1fr))`, gap: 6 }}>
       {options.map((o) => {
         const on = o.key === value;
         return (
@@ -59,14 +59,14 @@ export function ErrorNote({ children }) {
 }
 
 export function StatusDot({ status, size = 18 }) {
-  const label = status === "done" ? "Done" : status === "missed" ? "Missed" : "Planned";
+  const label = status === "done" ? "Done" : status === "missed" ? "Missed" : status === "skipped" ? "Skipped" : "Planned";
   return (
     <svg role="img" aria-label={label} width={size} height={size} viewBox="0 0 18 18" style={{ flexShrink: 0 }}>
       {status === "done" ? (
         <><circle cx="9" cy="9" r="9" fill={T.green} /><path d="M5 9.3l2.7 2.7L13 6.6" fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></>
       ) : status === "missed" ? (
         <><circle cx="9" cy="9" r="8" fill="none" stroke={T.amber} strokeWidth="1.6" /><path d="M5.5 9h7" stroke={T.amber} strokeWidth="1.8" strokeLinecap="round" /></>
-      ) : <circle cx="9" cy="9" r="8" fill="none" stroke={T.soft} strokeWidth="1.4" />}
+      ) : <circle cx="9" cy="9" r="8" fill="none" stroke={T.soft} strokeWidth="1.4" strokeDasharray={status === "skipped" ? "2.5 2.5" : undefined} opacity={status === "skipped" ? 0.6 : 1} />}
     </svg>
   );
 }

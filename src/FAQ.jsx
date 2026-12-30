@@ -182,19 +182,19 @@ const SECTIONS = [
       },
       {
         term: "Planning to a Date",
-        body: "Give a program a race or goal date, set a typical week, and it fills every week up to that date. Tap any week to change it, then choose just that week or that week and later ones. Build up the long run grows it a little each step, with easier weeks and a taper if you want them.",
+        body: "Give a program a race or goal date, set a typical week, and it fills every week up to that date. Tap any week to change it, then choose just that week or that week and later ones. Build up the miles grows the long run, and the rest of the week if you want, a little each step, with easier weeks and a taper. A run can be planned by distance or time, with a heart rate to stay under. Sessions marked optional never count as missed.",
       },
       {
         term: "Default Shoes",
-        body: "In Shoes, choose which types of run a pair is the default for. That pair is suggested when the run is planned and picked when you log it. You can always choose another. With no default, you get the pair you last wore for that type of run. A pair that's not in rotation is never suggested.",
+        body: "In Shoes, choose which types of run a pair is the default for. That pair is suggested when the run is planned and picked when you log it. You can always choose another. With no default, you get the pair you last wore for that type of run. A pair that's not in rotation is never suggested. Races you add to a pair by hand are a record only and don't add miles; a run you log with a race name counts as both.",
       },
       {
         term: "Importing Runs",
-        body: "Bring in past runs with a file from Strava, Garmin or COROS, under Run. Before anything is saved you see what's new, what's already logged and what might be. A run counts as already logged when it's the same day with a close distance and time, or starts at nearly the same moment. If only one of those is close, you decide. You can undo an import right after. Files are read on your phone, and your route is never saved.",
+        body: "Bring in past runs with a file from Strava, Garmin or COROS, in Settings under Run. Before anything is saved you see what's new, what's already logged and what might be. A run counts as already logged when it's the same day with a close distance and time, or starts at nearly the same moment. If only one of those is close, you decide. You can undo an import right after. Files are read on your phone, and your route is never saved.",
       },
       {
         term: "Heart Rate Zones",
-        body: "You type these in yourself, under Run, from your watch or a lab test. We don't guess them from your age, because those formulas can be well off for any one person. They label your runs and set the limit for the easy run heads-up.",
+        body: "You type these in yourself, in Settings under Run, from your watch or a lab test. We don't guess them from your age, because those formulas can be well off for any one person. They label your runs and set the limit for the easy run heads-up.",
       },
       {
         term: "Easy Run Fitness",

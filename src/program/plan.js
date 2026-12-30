@@ -6,6 +6,7 @@ import { toLocalDateStr } from "../lib/time";
 export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const RUN_TYPES = [
   { key: "easy", label: "Easy" },
+  { key: "recovery", label: "Recovery" },
   { key: "long", label: "Long" },
   { key: "tempo", label: "Tempo" },
   { key: "interval", label: "Intervals", short: "Interval" },
@@ -13,6 +14,7 @@ export const RUN_TYPES = [
 ];
 export const runLabel = (type) => RUN_TYPES.find((t) => t.key === type)?.label || "Run";
 const HARD_RUNS = ["tempo", "interval"];
+const GENTLE_RUNS = ["easy", "recovery"];
 export const SURFACES = [{ key: "pavement", label: "Pavement" }, { key: "treadmill", label: "Treadmill" }, { key: "track", label: "Track" }, { key: "trail", label: "Trail" }];
 export const surfaceLabel = (key) => SURFACES.find((s) => s.key === key)?.label || "";
 
@@ -34,9 +36,16 @@ export function formatPace(secPerMi) {
   const s = Math.round(secPerMi);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
+// A planned run is by distance or by time: "Easy 3 mi", "Recovery 15 to 20 min".
 export function sessionLabel(s) {
-  return s.kind === "run" ? `${runLabel(s.run_type)}${s.distance_mi ? ` ${miles(s.distance_mi)} mi` : ""}` : s.name;
+  if (s.kind !== "run") return s.name;
+  const amount = s.distance_mi ? ` ${miles(s.distance_mi)} mi` : s.minutes ? ` ${s.minutes}${s.minutes_max > s.minutes ? ` to ${s.minutes_max}` : ""} min` : "";
+  return `${runLabel(s.run_type)}${amount}`;
 }
+// The small print under a planned session.
+export const sessionDetail = (s) => [s.optional && "Optional", s.hr_max && `Under ${s.hr_max} bpm`, s.note].filter(Boolean).join(". ");
+const mustDo = (list) => list.filter((s) => !s.optional);
+export const plannedMiles = (list) => mustDo(list).filter((s) => s.kind === "run").reduce((n, s) => n + (Number(s.distance_mi) || 0), 0);
 
 // What a lift trains, from its name and (for templates) its exercises'
 // muscle groups. Drives the heads-ups and which planned lift a workout is.
@@ -97,8 +106,9 @@ export function resolveWeek(person, monday, today) {
   const open = () => planned.filter((s) => (s.kind === "run" || s.kind === "lift") && !s[s.kind]);
   const link = (s, x) => { s[s.kind] = x; left[s.kind] = left[s.kind].filter((y) => y !== x); };
 
+  // Optional sessions go last, so they never take what a planned one needs.
   const sameDay = (fits) => {
-    for (const s of open()) {
+    for (const s of open().sort((a, b) => !!a.optional - !!b.optional)) {
       const x = left[s.kind].find((y) => y.date === s.date && fits(s, y));
       if (x) link(s, x);
     }
@@ -107,7 +117,7 @@ export function resolveWeek(person, monday, today) {
 
   sameDay(matches);
   for (const s of open()) {
-    if (s.checked || s.date >= today || s.date < since) continue;
+    if (s.checked || s.optional || s.date >= today || s.date < since) continue;
     const x = left[s.kind].filter((y) => y.date !== s.date && matches(s, y))
       .sort((a, b) => Math.abs(daysBetween(s.date, a.date)) - Math.abs(daysBetween(s.date, b.date)))[0];
     if (x) { link(s, x); s.madeUpOn = x.date; }
@@ -116,8 +126,11 @@ export function resolveWeek(person, monday, today) {
 
   for (const s of planned) {
     s.done = !!(s.run || s.lift || s.checked);
-    s.counts = s.done || s.date >= since; // days before the program existed aren't misses
-    s.status = s.done ? "done" : s.date < today && s.counts ? "missed" : "open";
+    // Days before the program existed aren't misses, and neither is
+    // skipping something optional. Doing it still counts.
+    s.counts = s.done || (s.date >= since && !s.optional);
+    s.status = s.done ? "done" : s.date >= today || s.date < since ? "open" : s.optional ? "skipped" : "missed";
+    s.detail = s.done ? "" : sessionDetail(s);
     if (s.run) s.label = sessionLabel({ kind: "run", ...s.run });
     if (s.madeUpOn) s.label += `, done ${DAYS[dowOf(s.madeUpOn) - 1]}`;
   }
@@ -133,7 +146,7 @@ export function resolveWeek(person, monday, today) {
     planned: counted.length,
     done: counted.filter((s) => s.done).length,
     milesDone: person.runs.filter(inWeek).reduce((n, r) => n + Number(r.distance_mi), 0),
-    milesPlanned: plan.filter((s) => s.kind === "run").reduce((n, s) => n + (Number(s.distance_mi) || 0), 0),
+    milesPlanned: plannedMiles(plan),
   };
 }
 
@@ -171,38 +184,51 @@ export function applyChange(sessions, before, after) {
   return [...out, ...after.filter((a) => !before.some((b) => b.id === a.id) && !out.some((s) => s.id === a.id))];
 }
 
-const longRun = (sessions) => sessions.find((s) => s.kind === "run" && s.run_type === "long" && s.distance_mi > 0);
+const longRun = (sessions) => sessions.find((s) => s.kind === "run" && s.run_type === "long" && s.distance_mi > 0 && !s.optional);
 const tenth = (n) => Math.max(0.1, Math.round(n * 10) / 10);
 export const EASE = 0.75;
 const TAPER = { 0: [], 1: [0.5], 2: [0.6, 0.45], 3: [0.75, 0.6, 0.45] };
 
-// Grows the long run from the first week's distance to `peak` by the same
-// percentage each step, which keeps the biggest jump as small as it can be.
+// Grows the running over the whole plan. The long run climbs from the first
+// week's distance to `peak`, and with `most` the week's other miles climb
+// too, so the biggest week adds up to it. Both rise by a fixed percentage a
+// step, which keeps the biggest jump as small as it can be.
 // Every `ease`th week drops all runs by a quarter, and the last `taper`
 // weeks cut them by about half (Bosquet et al. 2007: two weeks, 41 to 60%
-// less volume, same intensity). Lifts and run types aren't touched.
-export function buildUp(weeks, { peak, ease, taper }) {
+// less volume, same intensity). Runs planned by time only change in those
+// weeks. Optional runs, lifts and run types aren't touched.
+export function buildUp(weeks, { peak, most = 0, ease, taper }) {
   const base = weeks[0]?.sessions || [];
   const long = longRun(base);
   const climb = weeks.length - taper;
   if (!long || climb < 2 || !(peak > 0)) return null;
+  const restNow = plannedMiles(base) - long.distance_mi;
+  if (most > 0 && !(restNow > 0 && most > peak)) return null;
   const isEase = (i) => ease > 0 && i > 0 && (i + 1) % ease === 0 && i < climb - 1;
   const steps = Array.from({ length: climb }, (_, i) => i).filter((i) => !isEase(i)).length - 1;
   const growth = (peak / long.distance_mi) ** (1 / steps);
+  const restGrowth = most > 0 ? ((most - peak) / restNow) ** (1 / steps) : 1;
   let step = -1;
   const out = weeks.map((w, i) => {
     const last = taper > 0 && i === weeks.length - 1;
     const scale = i >= climb ? TAPER[taper][i - climb] : isEase(i) ? EASE : 1;
     if (i < climb && !isEase(i)) step += 1;
+    const grown = restGrowth ** Math.max(0, step);
     const target = i >= climb ? peak * scale : i === climb - 1 ? peak : long.distance_mi * growth ** step * scale;
     const sessions = w.sessions.some((s) => s.id === long.id) || last ? w.sessions : [...w.sessions, long];
     return {
       ...w,
       sessions: sessions.filter((s) => !(last && s.id === long.id)).map((s) => {
-        if (s.kind !== "run" || !s.distance_mi) return s;
+        if (s.kind !== "run" || s.optional) return s;
+        const from = base.find((b) => b.id === s.id) || s;
+        if (s.minutes) {
+          const cut = (n) => (n ? Math.max(5, Math.round((n * scale) / 5) * 5) : n);
+          return scale === 1 ? { ...s, minutes: from.minutes || s.minutes, minutes_max: from.minutes_max } : { ...s, minutes: cut(from.minutes || s.minutes), minutes_max: cut(from.minutes_max) };
+        }
+        if (!s.distance_mi) return s;
         if (s.id === long.id) return { ...s, distance_mi: i === 0 ? long.distance_mi : i === climb - 1 ? peak : tenth(target) };
-        const from = base.find((b) => b.id === s.id)?.distance_mi ?? s.distance_mi;
-        return { ...s, distance_mi: scale === 1 ? from : tenth(from * scale) };
+        const mi = from.distance_mi ?? s.distance_mi;
+        return { ...s, distance_mi: i === 0 || (scale === 1 && grown === 1) ? mi : tenth(mi * grown * scale) };
       }),
     };
   });
@@ -215,7 +241,7 @@ export function buildUp(weeks, { peak, ease, taper }) {
 // longer than any in the past 30 days. `recent` is your longest logged run
 // in that time, for the first weeks.
 export function longRunJumps(weeks, goalDate, recent = 0) {
-  const longest = weeks.map((w) => Math.max(0, ...sessionsUntil(w, goalDate).filter((s) => s.kind === "run").map((s) => Number(s.distance_mi) || 0)));
+  const longest = weeks.map((w) => Math.max(0, ...mustDo(sessionsUntil(w, goalDate)).filter((s) => s.kind === "run").map((s) => Number(s.distance_mi) || 0)));
   return longest.map((mi, i) => {
     const before = Math.max(i < 4 ? recent : 0, ...longest.slice(Math.max(0, i - 4), i));
     return before > 0 && mi / before > 1.105 ? Math.round((mi / before - 1) * 100) : 0;
@@ -223,6 +249,15 @@ export function longRunJumps(weeks, goalDate, recent = 0) {
 }
 
 // ── Shoes ───────────────────────────────────────────────────────────────
+// Brand and model lead; a nickname only stands in when there's neither.
+export const shoeName = (s) => [s.brand, s.model].filter(Boolean).join(" ") || s.name || "Shoes";
+// For lists where two of the same model need telling apart.
+export const shoeFullName = (s) => { const extra = [s.color, s.name !== shoeName(s) && s.name].filter(Boolean).join(", "); return shoeName(s) + (extra ? ` (${extra})` : ""); };
+// Races in a pair, newest first: added by hand, plus runs logged as a race.
+export function racesFor(shoe, data) {
+  const logged = data.me.runs.filter((r) => r.shoe_id === shoe.id && r.race_name).map((r) => ({ id: r.id, name: r.race_name, date: r.date, distance_mi: r.distance_mi, duration_sec: r.duration_sec, logged: true }));
+  return [...(data.races || []).filter((r) => r.shoe_id === shoe.id), ...logged].sort((a, b) => (a.date < b.date ? 1 : -1));
+}
 const wearable = (shoes) => shoes.filter((s) => !s.retired_at && s.in_rotation !== false);
 export const defaultShoe = (shoes, runType) => wearable(shoes).find((s) => (s.default_for || []).includes(runType)) || null;
 // What to preselect for a run: the default for that type, else the pair
@@ -306,6 +341,15 @@ export function headsUp(person, today) {
     }
     if (on(dow).some((s) => s.kind === "run" && s.run_type === "long")) {
       const before = [dow - 2, dow - 1].filter((d) => on(d).some((s) => s.kind !== "run" && (has(s, "core") || has(s, "pull"))));
+      const legsBefore = on(dow - 1).some((s) => s.kind === "lift" && has(s, "legs"));
+      if (legsBefore) {
+        out.push({
+          rule: "legs_before_long_run",
+          title: "legs the day before your long run",
+          detail: `${DAYS[(dow + 5) % 7]} to ${DAYS[dow - 1]}. Expect it to feel harder, so go by heart rate and not pace.`,
+          basis: "Studies show leg training can make running harder for a day or two.",
+        });
+      }
       if (before.length) {
         out.push({
           rule: "core_or_pull_before_long_run",
@@ -318,16 +362,25 @@ export function headsUp(person, today) {
   }
   const since = addDays(today, -6);
   const limit = easyLimit(person.settings);
+  const linked = [...new Set([mondayOf(since), mondayOf(today)])].flatMap((m) => resolveWeek(person, m, today).days).flatMap((d) => d.items).filter((s) => s.run && !s.extra);
   for (const r of person.runs.filter((x) => x.date >= since && x.date <= today)) {
-    if (r.run_type === "easy" && r.surface !== "treadmill" && limit && r.avg_hr > limit) {
+    const planned = linked.find((s) => s.run === r);
+    if (planned?.hr_max && r.avg_hr > planned.hr_max) {
+      out.push({
+        rule: "over_planned_heart_rate",
+        title: `${runLabel(r.run_type).toLowerCase()} run went over its limit`,
+        detail: `${DAYS[dowOf(r.date) - 1]} averaged ${r.avg_hr} bpm. The plan says under ${planned.hr_max}.`,
+        basis: "The limit set for that session in your program.",
+      });
+    } else if (!planned?.hr_max && GENTLE_RUNS.includes(r.run_type) && r.surface !== "treadmill" && limit && r.avg_hr > limit) {
       out.push({
         rule: "easy_run_too_hard",
-        title: "easy run wasn't easy",
+        title: `${runLabel(r.run_type).toLowerCase()} run wasn't easy`,
         detail: `${DAYS[dowOf(r.date) - 1]} averaged ${r.avg_hr} bpm, over the easy limit of ${limit}.`,
-        basis: "Measured against the heart rate zones entered in Run.",
+        basis: "Measured against the heart rate zones entered in Settings.",
       });
     }
-    if (!["easy", "strides", "other"].includes(r.run_type) && runVsLift(r, person.lifts)?.key === "before") {
+    if (![...GENTLE_RUNS, "strides", "other"].includes(r.run_type) && runVsLift(r, person.lifts)?.key === "before") {
       out.push({
         rule: "run_before_lift",
         title: `${runLabel(r.run_type).toLowerCase()} run right before lifting`,
@@ -378,8 +431,8 @@ export function buildExport(people, today, shoes = []) {
     athletes: people.map((p) => {
       const plan = [...new Set([mondayOf(from), mondayOf(today)])].flatMap((m) => resolveWeek(p, m, today).days)
         .filter((d) => d.date >= from && d.date <= today)
-        .flatMap((d) => d.items).filter((s) => !s.extra && s.counts)
-        .map((s) => ({ date: s.date, kind: s.kind, session: sessionLabel(s), status: s.done ? "done" : s.date === today ? "still planned" : "missed" }));
+        .flatMap((d) => d.items).filter((s) => !s.extra && (s.counts || s.optional))
+        .map((s) => ({ date: s.date, kind: s.kind, session: sessionLabel(s), details: sessionDetail(s), status: s.done ? "done" : s.status === "skipped" ? "skipped, optional" : s.date === today ? "still planned" : "missed" }));
       return {
         name: p.name,
         goal: p.program?.name || null,
@@ -387,8 +440,8 @@ export function buildExport(people, today, shoes = []) {
         planned: plan,
         runs: p.runs.filter((r) => r.date >= from && r.date <= today).sort((a, b) => (a.date < b.date ? -1 : 1)).map((r) => ({
           date: r.date, type: runLabel(r.run_type), surface: r.surface, distance_mi: Number(r.distance_mi), duration_sec: r.duration_sec,
-          pace_per_mi: formatPace(r.duration_sec / r.distance_mi), avg_hr: r.avg_hr, hr_zone: zoneOf(r.avg_hr, p.settings?.hr_zones), climb_ft: r.elevation_ft,
-          shoe: shoes.find((s) => s.id === r.shoe_id)?.name || null, vs_lift: runVsLift(r, p.lifts)?.text || "No lift that day", notes: r.notes || "",
+          pace_per_mi: formatPace(r.duration_sec / r.distance_mi), avg_hr: r.avg_hr, hr_zone: zoneOf(r.avg_hr, p.settings?.hr_zones),
+          race: r.race_name || null, shoe: r.shoe_id && shoes.some((s) => s.id === r.shoe_id) ? shoeName(shoes.find((s) => s.id === r.shoe_id)) : null, vs_lift: runVsLift(r, p.lifts)?.text || "No lift that day", notes: r.notes || "",
         })),
         lifts: p.lifts.filter((l) => l.date >= from && l.date <= today).sort((a, b) => (a.date < b.date ? -1 : 1))
           .map((l) => ({ date: l.date, hard_sets: l.hard_sets, exercises: l.exercises })),
@@ -401,15 +454,15 @@ export function buildExport(people, today, shoes = []) {
 // One flat table. Text that a spreadsheet would run as a formula gets a
 // leading apostrophe.
 export function exportToCsv(data) {
-  const cols = ["athlete", "date", "row", "session", "status", "distance_mi", "duration_min", "pace_per_mi", "avg_hr", "hr_zone", "climb_ft", "surface", "shoe", "vs_lift", "hard_sets", "details"];
+  const cols = ["athlete", "date", "row", "session", "status", "distance_mi", "duration_min", "pace_per_mi", "avg_hr", "hr_zone", "surface", "shoe", "vs_lift", "hard_sets", "details"];
   const cell = (v) => {
     if (v == null) return "";
     const s = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v);
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const rows = data.athletes.flatMap((a) => [
-    ...a.planned.map((s) => ({ date: s.date, row: "plan", session: s.session, status: s.status })),
-    ...a.runs.map((r) => ({ ...r, row: "run", session: r.type, status: "done", duration_min: Math.round(r.duration_sec / 6) / 10, details: r.notes })),
+    ...a.planned.map((s) => ({ date: s.date, row: "plan", session: s.session, status: s.status, details: s.details })),
+    ...a.runs.map((r) => ({ ...r, row: "run", session: r.type, status: "done", duration_min: Math.round(r.duration_sec / 6) / 10, details: [r.race && `Race: ${r.race}`, r.notes].filter(Boolean).join(". ") })),
     ...a.lifts.map((l) => ({
       date: l.date, row: "lift", session: "Lift", status: "done", hard_sets: l.hard_sets,
       details: (l.exercises || []).map((e) => `${e.name}: ${e.top_set.weight_lb} lb x ${e.top_set.reps} @ RIR ${e.top_set.rir}, ${e.hard_sets} hard sets`).join("; "),

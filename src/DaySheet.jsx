@@ -25,7 +25,7 @@ export default function DaySheet({ date, workouts, runs, units, onOpenWorkout, o
     ...workouts.map((w) => ({ id: w.id, at: w.started_at || w.completed_at, kind: "Lift", Icon: IconBarbell, ...liftSummary(w, units), open: () => onOpenWorkout(w.id) })),
     ...runs.map((r) => ({
       id: r.id, at: r.started_at || r.created_at, kind: "Run", Icon: IconShoe,
-      title: `${exactMiles(r.distance_mi)} mi ${runLabel(r.run_type).toLowerCase()}`,
+      title: `${exactMiles(r.distance_mi)} mi ${r.race_name || runLabel(r.run_type).toLowerCase()}`,
       lines: [`${formatPace(r.duration_sec / r.distance_mi)} /mi · ${minutes(r.duration_sec)}`, [r.avg_hr && `${r.avg_hr} bpm`, surfaceLabel(r.surface)].filter(Boolean).join(" · ")],
       open: () => onOpenRun(r),
     })),

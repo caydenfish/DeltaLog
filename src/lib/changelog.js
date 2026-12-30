@@ -9,6 +9,31 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.42.0": {
+    title: "A simpler Run screen",
+    items: [
+      "Heart rate zones moved to Settings, under Run.",
+      "Logging a run no longer asks for climb.",
+    ],
+  },
+  "1.41.0": {
+    title: "A better shoe closet",
+    items: [
+      "Shoes go by brand and model now, grouped by run type or brand. A nickname is optional.",
+      "Add races and finish times to a pair. Runs you log as a race show up there by themselves.",
+      "Mark shoes retired or sold, with the date and why. You can change all of it later.",
+      "Recent runs take up far less room, with every run by month one tap away.",
+    ],
+  },
+  "1.40.0": {
+    title: "Plans that fit real training",
+    items: [
+      "Mark sessions optional, so skipping them never counts against you.",
+      "Plan a run by time as well as distance, set a heart rate to stay under, and add a note to any session.",
+      "Recovery is now a type of run.",
+      "Build up the miles now grows your whole week, not only the long run.",
+    ],
+  },
   "1.39.0": {
     title: "Train off the same plan",
     items: [

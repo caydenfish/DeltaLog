@@ -29,15 +29,15 @@ import HomeChartCard, { RangeSwitcher } from "./HomeChartCard";
 import WeeklyGoalsBodyMap from "./WeeklyGoalsBodyMap";
 import ProgramScreen from "./program/ProgramScreen";
 import { useTraining } from "./program/useTraining";
-import { addDays, dayLabel, daysBetween, defaultShoe, exactMiles, mondayOf, resolveWeek, todaysSessions } from "./program/plan";
+import { addDays, dayLabel, daysBetween, defaultShoe, easyLimit, exactMiles, mondayOf, resolveWeek, shoeName, todaysSessions } from "./program/plan";
 import { Header as PanelHeader, Overlay, quiet } from "./program/ui";
 import LogRun from "./run/LogRun";
-import RunTab from "./run/RunTab";
+import RunTab, { newestFirst } from "./run/RunTab";
 import RunIntro from "./run/RunIntro";
 import HrZones from "./run/HrZones";
 import Shoes from "./run/Shoes";
 import ImportRuns from "./run/ImportRuns";
-import { KeypadForm } from "./run/Keypad";
+import AllRuns from "./run/AllRuns";
 import DaySheet from "./DaySheet";
 import ProgramCard from "./program/ProgramCard";
 import { dayStreak, weekStreak as countWeeks } from "./lib/streaks";
@@ -633,13 +633,13 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   const trainingData = training.data;
   const [runDraft, setRunDraft] = useState(null); // { date, session, run } while the run form is open
 
-  const [runPanel, setRunPanel] = useState(null); // null | "zones" | "shoes" | "import", opened from Run or Settings
+  const [runPanel, setRunPanel] = useState(null); // null | "zones" | "shoes" | "import" | "runs", opened from Run or Settings
   const [showLiftPrefs, setShowLiftPrefs] = useState(false);
 
   // Today across every program you're in.
   const todays = useMemo(() => (trainingData?.programs.length ? todaysSessions(trainingData.programs, trainingData.today) : null), [trainingData]);
   const todaysLeft = (todays || []).filter((x) => !x.done);
-  const withShoe = (x) => { const s = x.kind === "run" && defaultShoe(trainingData.shoes, x.run_type); return s ? `${x.label} in ${s.name}` : x.label; };
+  const withShoe = (x) => { const s = x.kind === "run" && defaultShoe(trainingData.shoes, x.run_type); return s ? `${x.label} in ${shoeName(s)}` : x.label; };
   const todaysPlan = !todays ? null : todays.length === 0 ? "Rest day" : todaysLeft.map(withShoe).join(", ") || "All done today";
   const todaysRun = todaysLeft.find((x) => x.kind === "run") || null;
 
@@ -1109,7 +1109,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
           <TabBody wide={isDesktop}>
             {runIntro
               ? <RunIntro step={runIntro} onImport={() => { importOffered(); setRunPanel("import"); }} onSkip={importOffered} onKeep={markRunningChosen} onTurnOff={() => { toggleTrack("run"); setTab("home"); flashLobbyNote("Running is off. Turn it back on in Settings."); }} />
-              : <RunTab user={user} training={training} onLogRun={setRunDraft} onOpenZones={() => setRunPanel("zones")}/>}
+              : <RunTab user={user} training={training} onLogRun={setRunDraft} onAllRuns={() => setRunPanel("runs")} />}
           </TabBody>
         )}
         {tab === "program" && <TabBody wide={isDesktop}><ProgramScreen user={user} training={training} openId={openProgram} tracks={tracks} onStartLift={startPlannedLift} onLogRun={setRunDraft} onOpenFriends={() => setShowFriends(true)} /></TabBody>}
@@ -1670,8 +1670,8 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
               <>
               <SettingsSectionLabel>Run</SettingsSectionLabel>
               <TileGrid style={{ marginBottom: 20 }}>
-                <SettingsTile icon={<IconShoe size={20} />} onClick={() => setRunPanel("shoes")} title="Shoes" subtitle="Miles, brand and notes" />
-                <SettingsTile icon={<IconHeart size={20} />} onClick={() => setRunPanel("zones")} title="Heart rate zones" subtitle={trainingData.me.settings.hr_zones.length ? "Your zones and easy limit" : "Not set yet"} />
+                <SettingsTile icon={<IconShoe size={20} />} onClick={() => setRunPanel("shoes")} title="Shoes" subtitle="Miles, races and notes" />
+                <SettingsTile icon={<IconHeart size={20} />} onClick={() => setRunPanel("zones")} title="Heart rate zones" subtitle={trainingData.me.settings.hr_zones.length ? `${trainingData.me.settings.hr_zones.length} zones, easy up to ${easyLimit(trainingData.me.settings)} bpm` : "Not set yet"} />
                 <SettingsTile icon={<IconDownload size={20} />} onClick={() => setRunPanel("import")} title="Import runs" subtitle="From Strava, Garmin or COROS" />
               </TileGrid>
               </>
@@ -1883,12 +1883,14 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
         <Overlay>
           {runPanel === "zones" ? (
             <HrZones user={user} settings={trainingData.me.settings} onCancel={() => setRunPanel(null)} onDone={() => { setRunPanel(null); training.reload(); }} />
+          ) : runPanel === "runs" ? (
+            <AllRuns runs={newestFirst(trainingData.me.runs)} zones={trainingData.me.settings.hr_zones} onOpen={openRun} onClose={() => setRunPanel(null)} />
           ) : runPanel === "import" ? (
             <ImportRuns user={user} logged={trainingData.me.runs} onClose={() => setRunPanel(null)} onChanged={training.reload} />
           ) : (
             <>
               <PanelHeader title="SHOES"><button onClick={() => setRunPanel(null)} style={quiet}>Done</button></PanelHeader>
-              <KeypadForm style={{ padding: 16 }}><Shoes user={user} shoes={trainingData.shoes} reload={training.reload} /></KeypadForm>
+              <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 16 }}><Shoes user={user} data={trainingData} reload={training.reload} /></div>
             </>
           )}
         </Overlay>

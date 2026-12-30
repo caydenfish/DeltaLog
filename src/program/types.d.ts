@@ -1,6 +1,6 @@
 // Shapes used by Program (migration_080). DeltaLog is plain JavaScript, so
 // this file is reference only; editors pick it up through JSDoc imports.
-export type RunType = "easy" | "long" | "tempo" | "interval" | "strides";
+export type RunType = "easy" | "recovery" | "long" | "tempo" | "interval" | "strides";
 
 /** One entry in program_weeks.sessions */
 export interface PlannedSession {
@@ -11,7 +11,12 @@ export interface PlannedSession {
   template_id?: string | null;
   focus?: ("legs" | "pull" | "core")[];
   run_type?: RunType;
-  distance_mi?: number;
+  distance_mi?: number; // a run has this or minutes
+  minutes?: number;
+  minutes_max?: number; // "15 to 20 min"
+  hr_max?: number; // keep the average under this
+  optional?: true; // skipping it isn't a miss
+  note?: string;
 }
 export interface ProgramWeek { program_id: string; user_id: string; starts_on: string; sessions: PlannedSession[] }
 export interface Program { id: string; user_id: string; name: string | null; goal_date: string | null; created_at: string }
@@ -20,12 +25,14 @@ export interface Run {
   id: string; user_id: string; date: string; run_type: RunType | "other"; surface: "pavement" | "treadmill" | "track" | "trail"; started_at: string | null;
   distance_mi: number; duration_sec: number; readonly avg_pace_sec: number;
   avg_hr: number | null; elevation_ft: number | null;
-  shoe_id: string | null; notes: string;
+  shoe_id: string | null; notes: string; race_name: string | null;
   source: string | null; source_id: string | null; import_id: string | null; // set on imported runs
 }
 /** Lowest first. The first starts at 0 and the last ends at 250, meaning no limit. easy_zone is 1-based */
 export interface RunSettings { user_id: string; hr_zones: { low: number; high: number }[]; easy_zone: number }
-export interface Shoe { id: string; user_id: string; name: string; brand: string | null; model: string | null; color: string | null; notes: string; starting_mi: number; retire_at_mi: number; retired_at: string | null; default_for: RunType[]; in_rotation: boolean; readonly total_mi: number }
+/** Added by hand; runs with a race_name count as races too */
+export interface ShoeRace { id: string; user_id: string; shoe_id: string; name: string; date: string; distance_mi: number | null; duration_sec: number }
+export interface Shoe { id: string; user_id: string; name: string | null; /* nickname */ brand: string | null; model: string | null; color: string | null; notes: string; starting_mi: number; retire_at_mi: number; retired_at: string | null; /* retired or sold */ default_for: RunType[]; in_rotation: boolean; retired_as: "retired" | "sold"; retired_reason: string | null; readonly total_mi: number }
 
 /** From program_lift_summary() */
 export interface LiftSummary {

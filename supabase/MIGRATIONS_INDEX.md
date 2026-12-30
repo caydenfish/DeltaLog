@@ -95,6 +95,8 @@ Favorite name = filename (minus `.sql`), description = the text here.
 | 082 | `migration_082_run_import.sql` | Track surface, and `source`/`source_id`/`import_id` on `runs` for importing without duplicates. Run after 081, right before deploying v1.37.0. |
 | 083 | `migration_083_plans_and_shoe_defaults.sql` | Default shoes per run type, and invites copy the whole multi-week plan. Run after 082, right before deploying v1.38.0. |
 | 084 | `migration_084_shared_plans_and_template_groups.sql` | One shared plan per program, template groups, sending templates to friends, shoes in or out of rotation. Run after 083, right before deploying v1.39.0. |
+| 085 | `migration_085_recovery_runs.sql` | Recovery as a run type. Run after 084, right before deploying v1.40.0. |
+| 086 | `migration_086_shoe_races_and_sold.sql` | Optional shoe nickname, retired or sold with a reason, and races. Run after 085, right before deploying v1.41.0. |
 
 ## Tools (not part of the sequence — never run automatically, no number)
 

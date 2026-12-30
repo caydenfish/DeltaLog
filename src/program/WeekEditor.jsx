@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useBackLayer } from "../lib/backNav";
 import { BTN_RADIUS } from "../lib/buttons";
-import { DAYS, addDays, dayLabel, miles, sessionLabel } from "./plan";
+import { DAYS, addDays, dayLabel, miles, plannedMiles, sessionDetail, sessionLabel } from "./plan";
 import SessionForm from "./SessionForm";
 import { T, Header, hero, outline, quiet, section } from "./ui";
 
@@ -23,7 +23,7 @@ export default function WeekEditor({ title, week, goalDate, goalName, more, firs
       />
     );
   }
-  const total = sessions.filter((s) => s.kind === "run").reduce((n, s) => n + (Number(s.distance_mi) || 0), 0);
+  const total = plannedMiles(sessions);
   return (
     <>
       <Header title={title}><button onClick={onCancel} style={quiet}>Cancel</button></Header>
@@ -37,7 +37,7 @@ export default function WeekEditor({ title, week, goalDate, goalName, more, firs
               <div><div style={section}>{day}</div>{!first && <div style={{ fontSize: 12, color: T.soft }}>{dayLabel(date, { day: "numeric" })}</div>}</div>
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
                 {date === goalDate && <span style={{ width: "100%", fontSize: 14, fontWeight: 700, color: T.accent }}>{goalName}</span>}
-                {items.map((s) => <button key={s.id} aria-label={`Change ${sessionLabel(s)}`} onClick={() => setForm({ dow: s.dow, session: s })} style={{ minHeight: 44, padding: "6px 12px", border: `1px solid ${T.control}`, borderRadius: BTN_RADIUS, background: T.surface2, color: T.text, fontFamily: "inherit", fontSize: 14, textAlign: "left", maxWidth: "100%", overflowWrap: "anywhere" }}>{sessionLabel(s)}</button>)}
+                {items.map((s) => <button key={s.id} aria-label={`Change ${sessionLabel(s)}`} onClick={() => setForm({ dow: s.dow, session: s })} style={{ minHeight: 44, padding: "6px 12px", border: `1px solid ${T.control}`, borderRadius: BTN_RADIUS, background: T.surface2, color: T.text, fontFamily: "inherit", fontSize: 14, textAlign: "left", maxWidth: "100%", overflowWrap: "anywhere" }}>{sessionLabel(s)}{sessionDetail(s) && <span style={{ display: "block", fontSize: 12, color: T.soft }}>{sessionDetail(s)}</span>}</button>)}
                 {items.length === 0 && date !== goalDate && <span style={{ fontSize: 14, color: T.soft }}>{over ? "After your date" : "Rest"}</span>}
               </div>
               {over ? <span /> : <button onClick={() => setForm({ dow: i + 1, session: null })} aria-label={`Add to ${day}`} style={{ width: 44, height: 44, padding: 0, border: "none", background: "none", color: T.accent, fontSize: 26, lineHeight: 1 }}>+</button>}
