@@ -13,7 +13,7 @@ export function PrivacyBody({ T }) {
       <p style={{ color: T.text, fontWeight: 700, marginTop: 0 }}>DeltaLog Privacy Policy</p>
       <p style={{ color: T.dim, fontSize: 11, marginTop: -8 }}>Last updated {PRIVACY_LAST_UPDATED}</p>
 
-      <p><strong style={{ color: T.text }}>What we collect.</strong> Your email address (for login), and whatever you choose to enter into the app: gender, date of birth, body weight and height, workout history (exercises, sets, weights, reps), your program, runs (distance, time, heart rate, notes), heart rate zones and shoes (with any details you add), templates, notes, and any progress photos you optionally upload.</p>
+      <p><strong style={{ color: T.text }}>What we collect.</strong> Your email address (for login), and whatever you choose to enter into the app: gender, date of birth, body weight and height, workout history (exercises, sets, weights, reps), your program, runs (distance, time, heart rate, notes, including any you import from other apps, without the route), heart rate zones and shoes (with any details you add), templates, notes, and any progress photos you optionally upload.</p>
 
       <p><strong style={{ color: T.text }}>Where it lives.</strong> Everything is stored with Supabase (database and file storage) and served through Vercel (hosting). Our source code lives on GitHub, but GitHub never has access to your personal data — only the app's code.</p>
 

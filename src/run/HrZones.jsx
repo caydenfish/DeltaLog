@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { saveZones } from "../program/api";
-import { T, Choices, ErrorNote, Header, hero, input, quiet, display } from "../program/ui";
+import { KeypadForm, NumField } from "./Keypad";
+import { T, Choices, ErrorNote, Header, hero, quiet, display } from "../program/ui";
 
 const EMPTY = { low: "", high: "" };
 const MAX = 7;
@@ -18,7 +19,7 @@ export default function HrZones({ user, settings, onCancel, onDone }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const last = zones.length - 1;
-  const set = (i, k, v) => { setError(null); setZones((z) => z.map((x, j) => (j === i ? { ...x, [k]: v.replace(/\D/g, "") } : x))); };
+  const set = (i, k, v) => { setError(null); setZones((z) => z.map((x, j) => (j === i ? { ...x, [k]: v } : x))); };
 
   async function save() {
     const blank = zones.every((z, i) => (i === 0 || !z.low) && (i === last || !z.high));
@@ -37,12 +38,20 @@ export default function HrZones({ user, settings, onCancel, onDone }) {
     try { await saveZones(user.id, list, Math.min(easy, Math.max(1, list.length - 1))); onDone(); } catch (e) { setError(e.message); setSaving(false); }
   }
 
-  const num = (i, k, label) => <input aria-label={`Zone ${i + 1} ${label}`} value={zones[i][k]} onChange={(e) => set(i, k, e.target.value)} inputMode="numeric" maxLength={3} placeholder="–" style={{ ...input, height: 48, textAlign: "center", fontFamily: display, fontSize: 19, fontWeight: 600 }} />;
+  const num = (i, k, label) => <NumField label={`Zone ${i + 1} ${label}`} value={zones[i][k]} onChange={(v) => set(i, k, v)} max={3} auto style={{ height: 48, textAlign: "center", fontFamily: display, fontSize: 19, fontWeight: 600 }} />;
   const sign = (t) => <span style={{ textAlign: "right", paddingRight: 6, fontFamily: display, fontSize: 22, color: T.soft }}>{t}</span>;
   return (
     <>
       <Header title="HEART RATE ZONES"><button onClick={onCancel} style={quiet}>Cancel</button></Header>
-      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "14px 16px 20px" }}>
+      <KeypadForm
+        style={{ padding: "14px 16px 20px" }}
+        footer={(
+          <div style={{ flexShrink: 0, padding: "12px 16px calc(16px + env(safe-area-inset-bottom))", borderTop: `1px solid ${T.line}`, display: "flex", flexDirection: "column", gap: 10 }}>
+            <ErrorNote>{error}</ErrorNote>
+            <button onClick={save} disabled={saving} style={{ ...hero, opacity: saving ? 0.5 : 1 }}>{saving ? "Saving…" : "Save zones"}</button>
+          </div>
+        )}
+      >
         <div style={{ marginBottom: 14, fontSize: 14, lineHeight: 1.45, color: T.soft }}>Copy them from your watch or a lab test, in beats per minute.</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {zones.map((_, i) => (
@@ -60,11 +69,7 @@ export default function HrZones({ user, settings, onCancel, onDone }) {
         </div>
         <div style={{ margin: "14px 0 6px", fontSize: 14, color: T.label }}>Easy runs should stay at or under</div>
         <Choices label="Highest easy zone" options={zones.slice(0, -1).map((_, i) => ({ key: i + 1, label: `Z${i + 1}` }))} value={easy} onChange={setEasy} />
-      </div>
-      <div style={{ flexShrink: 0, padding: "12px 16px calc(16px + env(safe-area-inset-bottom))", borderTop: `1px solid ${T.line}`, display: "flex", flexDirection: "column", gap: 10 }}>
-        <ErrorNote>{error}</ErrorNote>
-        <button onClick={save} disabled={saving} style={{ ...hero, opacity: saving ? 0.5 : 1 }}>{saving ? "Saving…" : "Save zones"}</button>
-      </div>
+      </KeypadForm>
     </>
   );
 }

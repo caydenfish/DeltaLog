@@ -17,8 +17,17 @@ async function ok(query) {
   if (error) throw fail(error);
   return data;
 }
+// Supabase returns at most 1000 rows at a time; this keeps asking.
+async function every(build) {
+  const rows = [];
+  for (;;) {
+    const page = await ok(build().range(rows.length, rows.length + 999));
+    rows.push(...page);
+    if (page.length < 1000) return rows;
+  }
+}
 
-// Your runs (a year), shoes and zones, plus every active program you're in
+// All your runs, shoes and zones, plus every active program you're in
 // with everyone in it. In each program people[0] is you.
 export async function loadTraining(userId) {
   const today = toLocalDateStr(new Date());
@@ -27,10 +36,13 @@ export async function loadTraining(userId) {
   const active = rows.filter((r) => joined.includes(r.program_id) && r.status === "active");
   const ids = [...new Set([userId, ...active.map((r) => r.user_id)])];
   const liftsFrom = new Date(`${addDays(mondayOf(today), -7 * 8)}T00:00:00`).toISOString();
-  const [weeks, checks, runs, lifts, shoes, settings] = await Promise.all([
+  const others = ids.filter((id) => id !== userId);
+  const byDate = (q) => q.order("date").order("created_at").order("id");
+  const [weeks, checks, mine, theirs, lifts, shoes, settings] = await Promise.all([
     joined.length ? ok(supabase.from("program_weeks").select("program_id, user_id, starts_on, sessions").in("program_id", joined)) : [],
     ok(supabase.from("program_checks").select("user_id, date, session_id").in("user_id", ids).gte("date", addDays(today, -35))),
-    ok(supabase.from("runs").select("*").in("user_id", ids).gte("date", addDays(today, -365)).order("date").order("created_at")),
+    every(() => byDate(supabase.from("runs").select("*").eq("user_id", userId))),
+    others.length ? every(() => byDate(supabase.from("runs").select("*").in("user_id", others).gte("date", addDays(today, -56)))) : [],
     ok(supabase.rpc("program_lift_summary", { p_from: liftsFrom })),
     ok(supabase.from("shoe_mileage").select("*").eq("user_id", userId).order("created_at")),
     ok(supabase.from("run_settings").select("user_id, hr_zones, easy_zone").in("user_id", ids)),
@@ -39,7 +51,7 @@ export async function loadTraining(userId) {
     id, name, program: null, weeks: [],
     settings: settings.find((x) => x.user_id === id) || { hr_zones: [], easy_zone: 2 },
     checks: new Set(checks.filter((c) => c.user_id === id).map((c) => `${c.date}|${c.session_id}`)),
-    runs: runs.filter((r) => r.user_id === id),
+    runs: id === userId ? mine : theirs.filter((r) => r.user_id === id),
     lifts: (lifts || []).filter((l) => l.user_id === id)
       .sort((a, b) => (a.completed_at < b.completed_at ? -1 : 1))
       .map((l) => ({ ...l, date: toLocalDateStr(l.completed_at) })),
@@ -84,6 +96,14 @@ export const setCheck = (userId, date, sessionId, on) => ok(on
 export const saveRun = (userId, run) => ok(run.id
   ? supabase.from("runs").update(run).eq("id", run.id).eq("user_id", userId)
   : supabase.from("runs").insert({ ...run, user_id: userId }));
+// Adds imported runs. The database ignores any it already has from the
+// same source, so a retry after a dropped connection is safe.
+export async function importRuns(userId, runs, importId) {
+  for (let i = 0; i < runs.length; i += 200) {
+    await ok(supabase.from("runs").upsert(runs.slice(i, i + 200).map((r) => ({ ...r, user_id: userId, import_id: importId })), { onConflict: "user_id,source,source_id", ignoreDuplicates: true }));
+  }
+}
+export const undoImport = (userId, importId) => ok(supabase.from("runs").delete().eq("user_id", userId).eq("import_id", importId));
 export const deleteRun = (id) => ok(supabase.from("runs").delete().eq("id", id));
 
 export const addShoe = (userId, shoe) => ok(supabase.from("shoes").insert({ ...shoe, user_id: userId }));

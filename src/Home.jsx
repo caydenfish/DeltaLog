@@ -36,6 +36,8 @@ import RunTab from "./run/RunTab";
 import RunIntro from "./run/RunIntro";
 import HrZones from "./run/HrZones";
 import Shoes from "./run/Shoes";
+import ImportRuns from "./run/ImportRuns";
+import { KeypadForm } from "./run/Keypad";
 import MilesChart from "./run/MilesChart";
 import LiftTab from "./LiftTab";
 import HomeModulesEditor from "./HomeModulesEditor";
@@ -43,7 +45,7 @@ import AdminTaxonomyManager from "./AdminTaxonomyManager";
 import AdminBodyMapRegionEditor from "./AdminBodyMapRegionEditor";
 import MachineNamesManager from "./MachineNamesManager";
 import Logo from "./Logo";
-import { IconBell, IconPlus, IconArchive, IconPencil, IconX, IconCalendar, IconList, IconBarbell, IconUser, IconSliders, IconInfo, IconLock, IconAlertTriangle, IconUsers, IconShare, IconRefresh, IconHome, IconShoe, IconGear, IconHeart } from "./Icons";
+import { IconBell, IconPlus, IconArchive, IconPencil, IconX, IconCalendar, IconList, IconBarbell, IconUser, IconSliders, IconInfo, IconLock, IconAlertTriangle, IconUsers, IconShare, IconRefresh, IconHome, IconShoe, IconGear, IconHeart, IconDownload } from "./Icons";
 import { SettingsTile, TileGrid, SettingsSectionLabel, ScreenHeader, SettingsSearch } from "./SettingsUI";
 import Templates from "./Templates";
 import { fetchUnlinkedWorkouts } from "./lib/strava";
@@ -647,7 +649,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   const trainingData = training.data;
   const [runDraft, setRunDraft] = useState(null); // { date, session, run } while the run form is open
 
-  const [runPanel, setRunPanel] = useState(null); // null | "zones" | "shoes", opened from Run or Settings
+  const [runPanel, setRunPanel] = useState(null); // null | "zones" | "shoes" | "import", opened from Run or Settings
   const [showLiftPrefs, setShowLiftPrefs] = useState(false);
 
   // Today across every program you're in.
@@ -1112,7 +1114,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
           <TabBody wide={isDesktop}>
             {!runningChosen && tracks.lift && trainingData?.me.runs.length === 0
               ? <RunIntro onKeep={markRunningChosen} onTurnOff={() => { toggleTrack("run"); setTab("home"); flashLobbyNote("Running is off. Turn it back on in Settings."); }} />
-              : <RunTab user={user} training={training} onLogRun={setRunDraft} onOpenZones={() => setRunPanel("zones")} />}
+              : <RunTab user={user} training={training} onLogRun={setRunDraft} onOpenZones={() => setRunPanel("zones")} onImport={() => setRunPanel("import")} />}
           </TabBody>
         )}
         {tab === "program" && <TabBody wide={isDesktop}><ProgramScreen user={user} training={training} tracks={tracks} onStartLift={startPlannedLift} onLogRun={setRunDraft} onOpenFriends={() => setShowFriends(true)} /></TabBody>}
@@ -1642,12 +1644,13 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
               )}
 
               {/* Run */}
-              {tracks.run && trainingData && settingsMatch("run running shoes mileage heart rate zones hr bpm") && (
+              {tracks.run && trainingData && settingsMatch("run running shoes mileage heart rate zones hr bpm import strava garmin coros fit gpx") && (
               <>
               <SettingsSectionLabel>Run</SettingsSectionLabel>
               <TileGrid style={{ marginBottom: 20 }}>
                 <SettingsTile icon={<IconShoe size={20} />} onClick={() => setRunPanel("shoes")} title="Shoes" subtitle="Miles, brand and notes" />
                 <SettingsTile icon={<IconHeart size={20} />} onClick={() => setRunPanel("zones")} title="Heart rate zones" subtitle={trainingData.me.settings.hr_zones.length ? "Your zones and easy limit" : "Not set yet"} />
+                <SettingsTile icon={<IconDownload size={20} />} onClick={() => setRunPanel("import")} title="Import runs" subtitle="From Strava, Garmin or COROS" />
               </TileGrid>
               </>
               )}
@@ -1858,10 +1861,12 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
         <Overlay>
           {runPanel === "zones" ? (
             <HrZones user={user} settings={trainingData.me.settings} onCancel={() => setRunPanel(null)} onDone={() => { setRunPanel(null); training.reload(); }} />
+          ) : runPanel === "import" ? (
+            <ImportRuns user={user} logged={trainingData.me.runs} onClose={() => setRunPanel(null)} onChanged={training.reload} />
           ) : (
             <>
               <PanelHeader title="SHOES"><button onClick={() => setRunPanel(null)} style={quiet}>Done</button></PanelHeader>
-              <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 16 }}><Shoes user={user} shoes={trainingData.shoes} reload={training.reload} /></div>
+              <KeypadForm style={{ padding: 16 }}><Shoes user={user} shoes={trainingData.shoes} reload={training.reload} /></KeypadForm>
             </>
           )}
         </Overlay>

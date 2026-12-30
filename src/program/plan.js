@@ -13,7 +13,8 @@ export const RUN_TYPES = [
 ];
 export const runLabel = (type) => RUN_TYPES.find((t) => t.key === type)?.label || "Run";
 const HARD_RUNS = ["tempo", "interval"];
-export const SURFACES = [{ key: "pavement", label: "Pavement" }, { key: "treadmill", label: "Treadmill" }, { key: "trail", label: "Trail" }];
+export const SURFACES = [{ key: "pavement", label: "Pavement" }, { key: "treadmill", label: "Treadmill" }, { key: "track", label: "Track" }, { key: "trail", label: "Trail" }];
+export const surfaceLabel = (key) => SURFACES.find((s) => s.key === key)?.label || "";
 
 // ── Dates ("YYYY-MM-DD" local days; noon avoids clock-change slips) ─────
 const parse = (day) => new Date(`${day}T12:00:00`);
@@ -76,7 +77,7 @@ const sameKindOfLift = (s, l) => {
 //     trains what was planned
 //  2. a missed session is made up by the same kind on another day that
 //     week, nearest day first
-//  3. same day, a workout where what it trains can't be told
+//  3. same day, a workout or imported run whose kind can't be told
 // A different kind of workout or run never counts: chest on leg day is an
 // extra, and Legs stays open.
 // Anything can also be ticked by hand.
@@ -107,7 +108,7 @@ export function resolveWeek(person, monday, today) {
       .sort((a, b) => Math.abs(daysBetween(s.date, a.date)) - Math.abs(daysBetween(s.date, b.date)))[0];
     if (x) { link(s, x); s.madeUpOn = x.date; }
   }
-  sameDay((s, x) => s.kind === "lift" && unclearLift(s, x));
+  sameDay((s, x) => (s.kind === "lift" ? unclearLift(s, x) : x.run_type === "other"));
 
   for (const s of planned) {
     s.done = !!(s.run || s.lift || s.checked);
@@ -224,7 +225,7 @@ export function headsUp(person, today) {
         basis: "Measured against the heart rate zones entered in Run.",
       });
     }
-    if (r.run_type !== "easy" && r.run_type !== "strides" && runVsLift(r, person.lifts)?.key === "before") {
+    if (!["easy", "strides", "other"].includes(r.run_type) && runVsLift(r, person.lifts)?.key === "before") {
       out.push({
         rule: "run_before_lift",
         title: `${runLabel(r.run_type).toLowerCase()} run right before lifting`,
@@ -284,7 +285,7 @@ export function buildExport(people, today, shoes = []) {
         planned: plan,
         runs: p.runs.filter((r) => r.date >= from && r.date <= today).sort((a, b) => (a.date < b.date ? -1 : 1)).map((r) => ({
           date: r.date, type: runLabel(r.run_type), surface: r.surface, distance_mi: Number(r.distance_mi), duration_sec: r.duration_sec,
-          pace_per_mi: formatPace(r.duration_sec / r.distance_mi), avg_hr: r.avg_hr, hr_zone: zoneOf(r.avg_hr, p.settings?.hr_zones), climb_ft: r.elevation_ft, effort: r.relative_effort,
+          pace_per_mi: formatPace(r.duration_sec / r.distance_mi), avg_hr: r.avg_hr, hr_zone: zoneOf(r.avg_hr, p.settings?.hr_zones), climb_ft: r.elevation_ft,
           shoe: shoes.find((s) => s.id === r.shoe_id)?.name || null, vs_lift: runVsLift(r, p.lifts)?.text || "No lift that day", notes: r.notes || "",
         })),
         lifts: p.lifts.filter((l) => l.date >= from && l.date <= today).sort((a, b) => (a.date < b.date ? -1 : 1))
@@ -298,7 +299,7 @@ export function buildExport(people, today, shoes = []) {
 // One flat table. Text that a spreadsheet would run as a formula gets a
 // leading apostrophe.
 export function exportToCsv(data) {
-  const cols = ["athlete", "date", "row", "session", "status", "distance_mi", "duration_min", "pace_per_mi", "avg_hr", "hr_zone", "climb_ft", "effort", "surface", "shoe", "vs_lift", "hard_sets", "details"];
+  const cols = ["athlete", "date", "row", "session", "status", "distance_mi", "duration_min", "pace_per_mi", "avg_hr", "hr_zone", "climb_ft", "surface", "shoe", "vs_lift", "hard_sets", "details"];
   const cell = (v) => {
     if (v == null) return "";
     const s = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v);

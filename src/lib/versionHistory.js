@@ -5,6 +5,17 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.37.0",
+    date: "2026-12-30",
+    items: [
+      "migration_082: runs gain source, source_id, import_id, surface 'track' and run_type 'other'; unique (user_id, source, source_id).",
+      "Import: src/run/importRuns.js reads Strava activities.csv, Garmin Connect CSV, FIT (fit.js), TCX and GPX, loose, gzipped or zipped (zip.js reads only the entries it needs). All on the device, no new packages, no API.",
+      "Duplicates: exact source id; or starts within 10 minutes with distance within 10%; or same day with distance within 0.15 mi or 4% and time within a minute or 5%. Same day with only one of the two close goes to the person to decide, skipped by default. Each logged run can match one import. Imported types come only from the title, else 'other', so they don't skew easy-run numbers.",
+      "Keypad.jsx: docked number pad for every number in running. relative_effort is no longer written or exported.",
+      "loadTraining now pages past Supabase's 1000-row limit and loads all of your own runs, not just a year.",
+    ],
+  },
+  {
     version: "1.36.0",
     date: "2026-12-30",
     items: [

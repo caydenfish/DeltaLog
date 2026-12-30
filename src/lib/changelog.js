@@ -9,6 +9,14 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.37.0": {
+    title: "Bring in your past runs",
+    items: [
+      "Import past runs from Strava, Garmin or COROS. Anything you've already logged is found and skipped. Look for Import past runs under Run.",
+      "Faster run logging: an in-app number pad, an hours box, and fields that move on by themselves.",
+      "Track is now a surface.",
+    ],
+  },
   "1.36.0": {
     title: "More programs, more people",
     items: [

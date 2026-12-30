@@ -1,17 +1,20 @@
 import { useState } from "react";
 import { addShoe, retireShoe, updateShoe } from "../program/api";
+import { NumField } from "./Keypad";
 import { T, Field, ErrorNote, input, outline, quiet, section } from "../program/ui";
 
 const BLANK = { name: "", brand: "", model: "", color: "", notes: "", start: "", retire: "400" };
-const NUMBERS = ["start", "retire"];
 
+const Small = ({ children }) => <div style={{ marginBottom: 4, fontSize: 12.5, color: T.soft }}>{children}</div>;
+
+// Must sit inside a KeypadForm.
 export default function Shoes({ user, shoes, reload }) {
   const [editing, setEditing] = useState(null); // null | "new" | shoe id
   const [form, setForm] = useState(BLANK);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const active = shoes.filter((s) => !s.retired_at);
-  const set = (k) => (e) => setForm({ ...form, [k]: NUMBERS.includes(k) ? e.target.value.replace(/\D/g, "") : e.target.value });
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const retireAt = Number(form.retire);
   const valid = form.name.trim() && retireAt >= 50 && retireAt <= 2000;
 
@@ -42,8 +45,8 @@ export default function Shoes({ user, shoes, reload }) {
       </div>
       <Field label="Color"><input value={form.color} maxLength={30} onChange={set("color")} style={input} /></Field>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        <Field label="Miles already on them"><input value={form.start} onChange={set("start")} inputMode="numeric" maxLength={4} placeholder="0" style={input} /></Field>
-        <Field label="Replace at (mi)"><input value={form.retire} onChange={set("retire")} inputMode="numeric" maxLength={4} style={input} /></Field>
+        <div><Small>Miles already on them</Small><NumField label="Miles already on them" value={form.start} onChange={(v) => setForm((f) => ({ ...f, start: v }))} max={4} placeholder="0" /></div>
+        <div><Small>Replace at (mi)</Small><NumField label="Replace at, in miles" value={form.retire} onChange={(v) => setForm((f) => ({ ...f, retire: v }))} max={4} /></div>
       </div>
       <Field label="Notes"><textarea value={form.notes} maxLength={500} rows={2} onChange={set("notes")} style={{ ...input, height: "auto", padding: "10px 12px", lineHeight: 1.4, resize: "vertical" }} /></Field>
       <div style={{ fontSize: 12.5, lineHeight: 1.4, color: T.soft }}>Count only miles from before you logged runs here. Runs you log add up on their own.</div>

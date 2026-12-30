@@ -173,6 +173,10 @@ const SECTIONS = [
         body: "Add friends to any program you made. They start with a copy of your week and then change their own; nobody edits anyone else's. Everyone in it sees each other's week, runs (including heart rate, zones and notes) and finished lifts, but not body weight or workout notes. Anyone can leave, the person who made it can remove people, and unfriending someone takes you out of each other's programs.",
       },
       {
+        term: "Importing Runs",
+        body: "Bring in past runs with a file from Strava, Garmin or COROS, under Run. Before anything is saved you see what's new, what's already logged and what might be. A run counts as already logged when it's the same day with a close distance and time, or starts at nearly the same moment. If only one of those is close, you decide. You can undo an import right after. Files are read on your phone, and your route is never saved.",
+      },
+      {
         term: "Heart Rate Zones",
         body: "You type these in yourself, under Run, from your watch or a lab test. We don't guess them from your age, because those formulas can be well off for any one person. They label your runs and set the limit for the easy run heads-up.",
       },

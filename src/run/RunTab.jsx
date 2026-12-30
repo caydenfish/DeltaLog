@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { InlineLoading } from "../LoadingSpinner";
 import { IconChevronRight } from "../Icons";
-import { DAYS, dayLabel, dowOf, easyLimit, formatPace, miles, progressFor, runLabel, todaysSessions, zoneOf } from "../program/plan";
+import { DAYS, dayLabel, dowOf, easyLimit, formatPace, miles, progressFor, runLabel, surfaceLabel, todaysSessions, zoneOf } from "../program/plan";
 import { T, ErrorNote, Header, hero, outline, section } from "../program/ui";
+import { KeypadForm } from "./Keypad";
 import MilesChart from "./MilesChart";
 import Shoes from "./Shoes";
 
 const PAGE = 8;
 
 // Everything about running, whether or not it's part of a program.
-export default function RunTab({ user, training, onLogRun, onOpenZones }) {
+export default function RunTab({ user, training, onLogRun, onOpenZones, onImport }) {
   const { data, error, reload } = training;
   const [shown, setShown] = useState(PAGE);
 
@@ -25,18 +26,19 @@ export default function RunTab({ user, training, onLogRun, onOpenZones }) {
   }
   const { me, today, shoes, programs } = data;
   const zones = me.settings.hr_zones;
-  const runs = [...me.runs].sort((a, b) => b.date.localeCompare(a.date) || (b.created_at || "").localeCompare(a.created_at || ""));
+  const runs = [...me.runs].sort((a, b) => b.date.localeCompare(a.date) || (b.started_at || b.created_at || "").localeCompare(a.started_at || a.created_at || ""));
   const planned = todaysSessions(programs, today).find((s) => s.kind === "run" && !s.done);
   const limit = easyLimit(me.settings);
 
   return (
     <>
       <Header title="RUN" />
-      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 16px 24px", display: "flex", flexDirection: "column", gap: 22 }}>
+      <KeypadForm style={{ padding: "16px 16px 24px", display: "flex", flexDirection: "column", gap: 22 }}>
         <ErrorNote>{error}</ErrorNote>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <button onClick={() => onLogRun({ date: today, session: planned || null, run: null })} style={hero}>Log run</button>
           {planned && <div style={{ textAlign: "center", fontSize: 13.5, color: T.soft }}>Planned today: <b style={{ color: T.text }}>{planned.label}</b></div>}
+          <button onClick={onImport} style={{ ...outline, height: 46 }}>Import past runs</button>
         </div>
         {runs.length > 0 && (
           <section>
@@ -53,7 +55,7 @@ export default function RunTab({ user, training, onLogRun, onOpenZones }) {
               <button key={r.id} onClick={() => onLogRun({ date: r.date, session: null, run: r })} style={{ width: "100%", minHeight: 56, padding: "6px 0", display: "flex", alignItems: "center", gap: 10, border: "none", borderBottom: `1px solid ${T.surface2}`, background: "none", color: T.text, fontFamily: "inherit", textAlign: "left" }}>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>{miles(r.distance_mi)} mi {runLabel(r.run_type).toLowerCase()}</span>
-                  <span style={{ display: "block", fontSize: 13, color: T.soft }}>{DAYS[dowOf(r.date) - 1]}, {dayLabel(r.date)}{r.surface !== "pavement" && ` · ${r.surface === "trail" ? "Trail" : "Treadmill"}`}</span>
+                  <span style={{ display: "block", fontSize: 13, color: T.soft }}>{DAYS[dowOf(r.date) - 1]}, {dayLabel(r.date, r.date.slice(0, 4) === today.slice(0, 4) ? undefined : { month: "short", day: "numeric", year: "numeric" })}{r.surface !== "pavement" && ` · ${surfaceLabel(r.surface)}`}</span>
                 </span>
                 <span style={{ textAlign: "right" }}>
                   <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>{formatPace(r.duration_sec / r.distance_mi)} /mi</span>
@@ -72,7 +74,7 @@ export default function RunTab({ user, training, onLogRun, onOpenZones }) {
             <IconChevronRight size={16} style={{ color: T.soft }} />
           </button>
         </section>
-      </div>
+      </KeypadForm>
     </>
   );
 }

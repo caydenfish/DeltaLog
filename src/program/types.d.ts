@@ -17,10 +17,11 @@ export interface ProgramWeek { program_id: string; user_id: string; starts_on: s
 export interface Program { id: string; user_id: string; name: string | null; goal_date: string | null; created_at: string }
 
 export interface Run {
-  id: string; user_id: string; date: string; run_type: RunType; surface: "pavement" | "treadmill" | "trail"; started_at: string | null;
+  id: string; user_id: string; date: string; run_type: RunType | "other"; surface: "pavement" | "treadmill" | "track" | "trail"; started_at: string | null;
   distance_mi: number; duration_sec: number; readonly avg_pace_sec: number;
-  avg_hr: number | null; elevation_ft: number | null; relative_effort: number | null;
+  avg_hr: number | null; elevation_ft: number | null;
   shoe_id: string | null; notes: string;
+  source: string | null; source_id: string | null; import_id: string | null; // set on imported runs
 }
 /** Lowest first. The first starts at 0 and the last ends at 250, meaning no limit. easy_zone is 1-based */
 export interface RunSettings { user_id: string; hr_zones: { low: number; high: number }[]; easy_zone: number }
