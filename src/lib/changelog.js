@@ -9,6 +9,17 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.35.0": {
+    title: "Running, and your own Program",
+    items: [
+      "New bottom menu: Home, Lift, Run, Program and Settings. Friends moved to the top of Home. Templates, history and the exercise library are under Lift.",
+      "Log any run, planned or not: distance, time, heart rate, pavement, treadmill or trail. Pace and how close it was to your lift are worked out for you.",
+      "Type in your own heart rate zones, and track shoes, including miles already on them.",
+      "Program: plan your week once and it repeats. Anything you log links to it by itself, even if you make up a session on another day.",
+      "Train with a friend: invite one and see both weeks side by side.",
+      "Don't run? The first time you open Run, you can hide it. Turn running or lifting on or off anytime in Settings.",
+    ],
+  },
   "1.33.3": {
     title: "Small polish",
     items: [

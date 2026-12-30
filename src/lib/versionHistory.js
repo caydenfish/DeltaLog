@@ -5,6 +5,20 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.35.0",
+    date: "2026-12-30",
+    items: [
+      "1.34.0 (Program) was never deployed; it ships here.",
+      "Navigation: Home owns `tab` (home, lift, run, program) and keeps the bottom menu visible on every tab and under Settings. Friends moved to the Home header. New LiftTab.jsx; DesktopSidebar gained Run, Program and Log run.",
+      "src/run: RunTab, LogRun, Shoes, HrZones, MilesChart. src/program: plan.js (pure logic), api.js (queries), useTraining (one load shared by Home, Run and Program), ProgramScreen, WeekTab, EditWeek, ProgressTab, ui.jsx, types.d.ts. The generator screens ProgramView.jsx and ProgramSetup.jsx are gone; programEngine.js stays because the logger uses it.",
+      "migration_080: programs gains kind, name, goal_date and a cascading user_id key. New program_weeks (one jsonb week per Monday it took effect), program_checks, runs, run_settings (heart rate zones), shoes, shoe_mileage view, program_partners, program_lift_summary(). Old generated programs are untouched.",
+      "Linking is worked out in resolveWeek, not stored: same day and same kind first, then a missed session is made up by the same kind of run or workout elsewhere that week, then a same-day workout whose focus can't be told. A different kind of run or workout is an extra and leaves the planned one open.",
+      "Run vs lift (before, after, 4+ hours apart) is worked out from runs.started_at and the workout's times. A run logged today is assumed to have just finished unless the start time is changed.",
+      "Partner access: accepted partner who is still a friend can read week, checks, runs and zones. workouts and sets stay owner-only.",
+      "Prefs trackLifting and trackRunning hide either half everywhere; data and hidden planned sessions are kept. RunIntro asks once on the first visit to Run (pref runningChoiceMade); it is skipped if runs exist, if lifting is off, or once the Settings switch has been used.",
+    ],
+  },
+  {
     version: "1.33.3",
     date: "2026-12-24",
     items: [

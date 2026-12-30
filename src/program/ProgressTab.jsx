@@ -1,0 +1,101 @@
+import { useMemo, useState } from "react";
+import { colorFor } from "../lib/social";
+import MilesChart from "../run/MilesChart";
+import { buildExport, exportToCsv, headsUp, miles, progressFor } from "./plan";
+import { T, ErrorNote, outline, section } from "./ui";
+
+const fitnessText = (n) => (n == null ? "Not yet" : Math.abs(n) < 2 ? "Steady" : `${n > 0 ? "Up" : "Down"} ${Math.abs(n)}%`);
+
+async function saveFile(name, text, type) {
+  const file = new File([text], name, { type });
+  // Phones get the share sheet (save to Drive, send); computers download.
+  const touch = window.matchMedia("(pointer: coarse)").matches;
+  if (touch && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+export default function ProgressTab({ data, tracks, daysOut }) {
+  const { today, partner, shoes } = data;
+  const [choosing, setChoosing] = useState(false);
+  const [exportError, setExportError] = useState(null);
+  const people = useMemo(() => [data.me, data.partner].filter(Boolean).map((p, i) => ({
+    ...p, color: i ? colorFor(p.id) : T.accent, stats: progressFor(p, today), flags: headsUp(p, today),
+  })), [data, today]);
+  const cols = `minmax(0, 1.5fr) repeat(${people.length}, minmax(0, 1fr))`;
+  const hasRuns = tracks.run && people.some((p) => p.runs.length > 0);
+  const flags = people.flatMap((p) => p.flags.map((f) => ({ ...f, who: p })));
+
+  const rows = [
+    ["Sessions done", "last 4 weeks", (s) => (s.donePct == null ? "–" : `${s.donePct}%`)],
+    ...(tracks.run ? [
+      ["Longest run", "last 8 weeks", (s) => (s.longest ? `${miles(s.longest)} mi` : "–")],
+      ["Easy run fitness", "speed per heartbeat", (s) => fitnessText(s.fitness)],
+    ] : []),
+  ];
+
+  async function save(kind) {
+    setExportError(null);
+    try {
+      const out = buildExport([{ ...data.me, name: "Me" }, ...(partner ? [partner] : [])], today, shoes);
+      if (kind === "csv") await saveFile(`deltalog-week-${today}.csv`, "\uFEFF" + exportToCsv(out), "text/csv");
+      else await saveFile(`deltalog-week-${today}.json`, JSON.stringify(out, null, 2), "application/json");
+      setChoosing(false);
+    } catch { setExportError("Couldn't make the file. Try again."); }
+  }
+
+  return (
+    <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 16px 20px", display: "flex", flexDirection: "column", gap: 20 }}>
+      <section>
+        <div style={{ minHeight: 32, display: "grid", gridTemplateColumns: cols, alignItems: "center", borderBottom: `1px solid ${T.line}`, fontSize: 14 }}>
+          <span style={{ color: T.soft }}>{daysOut > 0 ? `${daysOut} days out` : ""}</span>
+          {people.map((p) => <span key={p.id} style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 6, fontWeight: 700 }}><Dot color={p.color} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span></span>)}
+        </div>
+        {rows.map(([label, sub, get]) => (
+          <div key={label} style={{ minHeight: 48, display: "grid", gridTemplateColumns: cols, alignItems: "center", borderBottom: `1px solid ${T.surface2}`, fontSize: 14 }}>
+            <span style={{ color: T.label }}>{label}<span style={{ display: "block", fontSize: 12, color: T.soft }}>{sub}</span></span>
+            {people.map((p) => <b key={p.id} style={{ fontWeight: 600 }}>{get(p.stats)}</b>)}
+          </div>
+        ))}
+        {hasRuns && people.some((p) => p.stats.fitness == null) && <div style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.4, color: T.soft }}>Easy run fitness needs 3 easy pavement runs with heart rate in each of the last two 4-week blocks.</div>}
+      </section>
+
+      {hasRuns && (
+        <section>
+          <h2 style={{ ...section, marginBottom: 8 }}>Weekly miles</h2>
+          <MilesChart today={today} people={people.map((p) => ({ id: p.id, color: p.color, weekMiles: p.stats.weekMiles }))} />
+        </section>
+      )}
+
+      {flags.length > 0 && (
+        <section style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <h2 style={section}>Heads up</h2>
+          {flags.map((f, i) => (
+            <div key={i} style={{ padding: "10px 12px", border: `1px solid ${T.line}`, borderRadius: 8, background: T.surface }}>
+              <div style={{ fontSize: 14, fontWeight: 600 }}><Dot color={f.who.color} inline /> {f.who.name}: {f.title}</div>
+              <div style={{ marginTop: 1, fontSize: 13, lineHeight: 1.4, color: T.label }}>{f.detail}</div>
+              <div style={{ marginTop: 2, fontSize: 12, lineHeight: 1.4, color: T.soft }}>{f.basis}</div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {choosing ? (
+          <>
+            <div style={{ fontSize: 13, lineHeight: 1.4, color: T.soft }}>The last 7 days{partner ? ` for you and ${partner.name}` : ""}: plan, runs, lifts and heads-ups.</div>
+            <div style={{ display: "flex", gap: 8 }}><button onClick={() => save("csv")} style={{ ...outline, flex: 1 }}>CSV</button><button onClick={() => save("json")} style={{ ...outline, flex: 1 }}>JSON</button></div>
+          </>
+        ) : <button onClick={() => setChoosing(true)} style={{ ...outline, height: 48 }}>Export this week</button>}
+        <ErrorNote>{exportError}</ErrorNote>
+      </section>
+    </div>
+  );
+}
+
+const Dot = ({ color, inline }) => <span style={{ flexShrink: 0, display: inline ? "inline-block" : "block", width: 8, height: 8, marginRight: inline ? 2 : 0, borderRadius: 4, background: color }} />;

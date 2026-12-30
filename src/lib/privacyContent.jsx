@@ -5,7 +5,7 @@
 // based on what Cayden described about DeltaLog's actual data handling.
 // It is NOT a substitute for review by an actual lawyer, especially once
 // there's a real user base beyond friends/testers.
-export const PRIVACY_LAST_UPDATED = "2026-07-06";
+export const PRIVACY_LAST_UPDATED = "2026-12-30";
 
 export function PrivacyBody({ T }) {
   return (
@@ -13,13 +13,15 @@ export function PrivacyBody({ T }) {
       <p style={{ color: T.text, fontWeight: 700, marginTop: 0 }}>DeltaLog Privacy Policy</p>
       <p style={{ color: T.dim, fontSize: 11, marginTop: -8 }}>Last updated {PRIVACY_LAST_UPDATED}</p>
 
-      <p><strong style={{ color: T.text }}>What we collect.</strong> Your email address (for login), and whatever you choose to enter into the app: gender, date of birth, body weight and height, workout history (exercises, sets, weights, reps), templates, notes, and any progress photos you optionally upload.</p>
+      <p><strong style={{ color: T.text }}>What we collect.</strong> Your email address (for login), and whatever you choose to enter into the app: gender, date of birth, body weight and height, workout history (exercises, sets, weights, reps), your program, runs (distance, time, heart rate, notes), heart rate zones and shoes, templates, notes, and any progress photos you optionally upload.</p>
 
       <p><strong style={{ color: T.text }}>Where it lives.</strong> Everything is stored with Supabase (database and file storage) and served through Vercel (hosting). Our source code lives on GitHub, but GitHub never has access to your personal data — only the app's code.</p>
 
       <p><strong style={{ color: T.text }}>How it's used.</strong> Your data is used only to run the app for you: showing your history, computing your strength score, and generating your DOTS percentile ranking. That percentile is computed as an aggregate comparison against other users' best lifts — it never exposes any other individual user's raw numbers, identity, or data to you, and your data is never exposed to them the same way. We don't run analytics or tracking beyond what's needed to operate the app.</p>
 
       <p><strong style={{ color: T.text }}>Progress photos.</strong> These are private to your account. No one else, including other users, can see them.</p>
+
+      <p><strong style={{ color: T.text }}>Training partner.</strong> If you invite a friend to be your training partner, or accept their invite, you each see the other's program, runs (including heart rate, zones and notes) and finished lifts. Nothing is shared until the invite is accepted, and either of you can stop at any time.</p>
 
       <p><strong style={{ color: T.text }}>Sharing.</strong> We do not sell or share your data with third parties, advertisers, or data brokers. If that ever changes, this policy will be updated first.</p>
 

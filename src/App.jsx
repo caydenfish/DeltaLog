@@ -412,12 +412,6 @@ export default function App() {
             onDataReset={() => setProfile(null)}
             showUpdateNotice={updateAvailable && !resumeWorkout}
             onApplyUpdate={applyUpdate}
-            onProgramWorkoutStarted={() => {
-              // The program-generated workout was already created server-side
-              // (ProgramView calls startWorkout/addWorkoutExercise itself) --
-              // refetch it the same way onGoHome does, then drop straight in.
-              fetchActiveWorkout(session.user.id).then((w) => { setResumeWorkout(w); setMode("workout"); }).catch(() => {});
-            }}
           />
         )}
       </>

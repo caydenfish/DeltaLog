@@ -1,0 +1,306 @@
+// Running and Program logic: dates, heart rate zones, what's done,
+// heads-ups, progress and the weekly export. No network and no React, so all of it can be tested alone.
+// Shapes are in types.d.ts.
+import { toLocalDateStr } from "../lib/time";
+
+export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export const RUN_TYPES = [
+  { key: "easy", label: "Easy" },
+  { key: "long", label: "Long" },
+  { key: "tempo", label: "Tempo" },
+  { key: "interval", label: "Intervals", short: "Interval" },
+  { key: "strides", label: "Strides" },
+];
+export const runLabel = (type) => RUN_TYPES.find((t) => t.key === type)?.label || "Run";
+const HARD_RUNS = ["tempo", "interval"];
+export const SURFACES = [{ key: "pavement", label: "Pavement" }, { key: "treadmill", label: "Treadmill" }, { key: "trail", label: "Trail" }];
+
+// ── Dates ("YYYY-MM-DD" local days; noon avoids clock-change slips) ─────
+const parse = (day) => new Date(`${day}T12:00:00`);
+export function addDays(day, n) { const d = parse(day); d.setDate(d.getDate() + n); return toLocalDateStr(d); }
+export function dowOf(day) { return ((parse(day).getDay() + 6) % 7) + 1; } // Monday = 1
+export function mondayOf(day) { return addDays(day, 1 - dowOf(day)); }
+export function daysBetween(a, b) { return Math.round((parse(b) - parse(a)) / 86400000); }
+export function dayLabel(day, opts = { month: "short", day: "numeric" }) { return parse(day).toLocaleDateString(undefined, opts); }
+
+// ── Formatting ──────────────────────────────────────────────────────────
+export const miles = (n) => String(Math.round((Number(n) || 0) * 10) / 10);
+export function formatPace(secPerMi) {
+  if (!(secPerMi > 0) || !Number.isFinite(secPerMi)) return "–";
+  const s = Math.round(secPerMi);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+export function sessionLabel(s) {
+  return s.kind === "run" ? `${runLabel(s.run_type)}${s.distance_mi ? ` ${miles(s.distance_mi)} mi` : ""}` : s.name;
+}
+
+// What a lift trains, from its name and (for templates) its exercises'
+// muscle groups. Drives the heads-ups and which planned lift a workout is.
+export function focusOf(name, groups = []) {
+  const share = (g) => (groups.length ? groups.filter((x) => x === g).length / groups.length : 0);
+  const has = (re) => re.test(name || "");
+  const out = [];
+  if (has(/\b(legs?|lower|squats?|glutes?|full body)\b/i) || share("Legs") >= 0.34) out.push("legs");
+  if (has(/\b(pull|back|biceps?|upper)\b/i) || share("Back") >= 0.34) out.push("pull");
+  if (has(/\b(push|chest|shoulders?|upper)\b/i) || share("Chest") + share("Shoulders") >= 0.34) out.push("push");
+  if (has(/\b(arms?|triceps?)\b/i) || share("Arms") >= 0.34) out.push("arms");
+  if (has(/\b(core|abs)\b/i) || share("Core") >= 0.34) out.push("core");
+  return out;
+}
+
+// ── Which plan applies to a week ────────────────────────────────────────
+// `weeks` are the saved versions; the newest one starting on or before
+// that Monday wins, so editing the week never rewrites past weeks.
+export function sessionsForWeek(weeks, monday) {
+  const v = (weeks || []).filter((w) => w.starts_on <= monday).sort((a, b) => (a.starts_on < b.starts_on ? 1 : -1))[0];
+  return v && Array.isArray(v.sessions) ? v.sessions.filter((s) => s && s.id && s.dow >= 1 && s.dow <= 7) : [];
+}
+
+// Core and arms come second: "Legs & Core" is a leg day, and sharing arm
+// work doesn't make a push day a pull day. "Core" alone is a core day.
+const mainFocus = (f) => { const x = f.filter((k) => k !== "core" && k !== "arms"); return x.length ? x : f; };
+const sessionFocus = (s) => mainFocus([...new Set([...(s.focus || []), ...focusOf(s.name)])]);
+const liftFocus = (l) => mainFocus(focusOf("", (l.exercises || []).map((e) => e.muscle_group)));
+// True when we can't tell what one of them trains (a custom name, or an
+// even full-body mix), so the day alone has to decide.
+const unclearLift = (s, l) => !sessionFocus(s).length || !liftFocus(l).length;
+const trains = (l, ...groups) => (l.exercises || []).some((e) => groups.includes(e.muscle_group));
+const sameKindOfLift = (s, l) => {
+  if (/\bfull[ -]?body\b/i.test(s.name || "")) return trains(l, "Full Body") || (trains(l, "Legs") && trains(l, "Back", "Chest", "Shoulders"));
+  const f = liftFocus(l);
+  return sessionFocus(s).some((k) => f.includes(k));
+};
+
+// Links whatever was logged to the plan, with nothing to press:
+//  1. same day, same kind: a run of the planned type, or a workout that
+//     trains what was planned
+//  2. a missed session is made up by the same kind on another day that
+//     week, nearest day first
+//  3. same day, a workout where what it trains can't be told
+// A different kind of workout or run never counts: chest on leg day is an
+// extra, and Legs stays open.
+// Anything can also be ticked by hand.
+// Leftovers are listed as extras and don't count toward the plan.
+export function resolveWeek(person, monday, today) {
+  const plan = sessionsForWeek(person.weeks, monday);
+  const since = person.program ? toLocalDateStr(person.program.created_at) : today;
+  const weekEnd = addDays(monday, 6);
+  const inWeek = (x) => x.date >= monday && x.date <= weekEnd;
+  const left = { run: person.runs.filter(inWeek), lift: person.lifts.filter(inWeek) };
+  const planned = plan.map((s) => ({ ...s, date: addDays(monday, s.dow - 1), label: sessionLabel(s) }));
+  const matches = (s, x) => (s.kind === "run" ? x.run_type === s.run_type : sameKindOfLift(s, x));
+  const open = () => planned.filter((s) => (s.kind === "run" || s.kind === "lift") && !s[s.kind]);
+  const link = (s, x) => { s[s.kind] = x; left[s.kind] = left[s.kind].filter((y) => y !== x); };
+
+  const sameDay = (fits) => {
+    for (const s of open()) {
+      const x = left[s.kind].find((y) => y.date === s.date && fits(s, y));
+      if (x) link(s, x);
+    }
+  };
+  for (const s of planned) s.checked = person.checks.has(`${s.date}|${s.id}`);
+
+  sameDay(matches);
+  for (const s of open()) {
+    if (s.checked || s.date >= today || s.date < since) continue;
+    const x = left[s.kind].filter((y) => y.date !== s.date && matches(s, y))
+      .sort((a, b) => Math.abs(daysBetween(s.date, a.date)) - Math.abs(daysBetween(s.date, b.date)))[0];
+    if (x) { link(s, x); s.madeUpOn = x.date; }
+  }
+  sameDay((s, x) => s.kind === "lift" && unclearLift(s, x));
+
+  for (const s of planned) {
+    s.done = !!(s.run || s.lift || s.checked);
+    s.counts = s.done || s.date >= since; // days before the program existed aren't misses
+    s.status = s.done ? "done" : s.date < today && s.counts ? "missed" : "open";
+    if (s.run) s.label = sessionLabel({ kind: "run", ...s.run });
+    if (s.madeUpOn) s.label += `, done ${DAYS[dowOf(s.madeUpOn) - 1]}`;
+  }
+  const extra = (kind, x) => ({ id: x.id || x.workout_id, kind, [kind]: x, date: x.date, label: kind === "run" ? sessionLabel({ kind, ...x }) : "Lift", done: true, status: "done", extra: true });
+  const extras = [...left.run.map((r) => extra("run", r)), ...left.lift.map((l) => extra("lift", l))];
+  const counted = planned.filter((s) => s.counts);
+  return {
+    monday,
+    days: DAYS.map((day, i) => {
+      const date = addDays(monday, i);
+      return { day, date, items: [...planned, ...extras].filter((s) => s.date === date) };
+    }),
+    planned: counted.length,
+    done: counted.filter((s) => s.done).length,
+    milesDone: person.runs.filter(inWeek).reduce((n, r) => n + Number(r.distance_mi), 0),
+    milesPlanned: plan.filter((s) => s.kind === "run").reduce((n, s) => n + (Number(s.distance_mi) || 0), 0),
+  };
+}
+
+// ── Run vs lift, worked out from the logged times ───────────────────────
+export const APART_HOURS = 4;
+export function runVsLift(run, lifts) {
+  const sameDay = lifts.filter((l) => l.date === run.date);
+  if (!sameDay.length) return null;
+  if (!run.started_at) return { key: "same_day", text: "Same day as a lift" };
+  const start = new Date(run.started_at).getTime();
+  const end = start + run.duration_sec * 1000;
+  const near = sameDay.map((l) => {
+    const ls = new Date(l.started_at).getTime(), le = new Date(l.completed_at).getTime();
+    const before = start < ls;
+    return { before, gap: Math.max(0, before ? ls - end : start - le) / 60000 };
+  }).sort((a, b) => a.gap - b.gap)[0];
+  const side = near.before ? "before" : "after";
+  const hours = near.gap / 60;
+  const gap = near.gap < 15 ? "Right" : hours < 1 ? `${Math.round(near.gap)} min` : `${Math.round(hours * 2) / 2} h`;
+  return { key: hours >= APART_HOURS ? "apart" : side, text: `${gap} ${side} your lift` };
+}
+
+// ── Heart rate zones: [{low, high}], lowest first ───────────────────────
+export function zoneOf(hr, zones) {
+  const i = (zones || []).findIndex((z) => hr >= z.low && hr <= z.high);
+  return hr && i >= 0 ? i + 1 : null;
+}
+export function easyLimit(settings) {
+  const zones = settings?.hr_zones || [];
+  return zones.length ? zones[Math.min(settings.easy_zone, zones.length) - 1].high : null;
+}
+
+// Hides what someone has switched off, everywhere at once.
+export function onlyTracked(person, tracks) {
+  if (tracks.run && tracks.lift) return person;
+  return {
+    ...person,
+    runs: tracks.run ? person.runs : [],
+    lifts: tracks.lift ? person.lifts : [],
+    weeks: person.weeks.map((w) => ({ ...w, sessions: (w.sessions || []).filter((s) => tracks[s.kind] !== false) })),
+  };
+}
+
+// ── Heads up ────────────────────────────────────────────────────────────
+// `basis` says how well supported each one is; the screen shows it.
+export function headsUp(person, today) {
+  const out = [];
+  const plan = sessionsForWeek(person.weeks, mondayOf(today));
+  const on = (dow) => plan.filter((s) => s.dow === ((dow + 6) % 7) + 1);
+  const has = (s, f) => (s.focus || focusOf(s.name)).includes(f);
+  for (let dow = 1; dow <= 7; dow++) {
+    const legs = on(dow).some((s) => s.kind === "lift" && has(s, "legs"));
+    const hard = on(dow + 1).find((s) => s.kind === "run" && HARD_RUNS.includes(s.run_type));
+    if (legs && hard) {
+      out.push({
+        rule: "legs_before_hard_run",
+        title: `legs the day before ${runLabel(hard.run_type).toLowerCase()}`,
+        detail: `${DAYS[dow - 1]} to ${DAYS[dow % 7]}. The run may feel harder than it should.`,
+        basis: "Studies show leg training can make running harder for a day or two.",
+      });
+    }
+    if (on(dow).some((s) => s.kind === "run" && s.run_type === "long")) {
+      const before = [dow - 2, dow - 1].filter((d) => on(d).some((s) => s.kind !== "run" && (has(s, "core") || has(s, "pull"))));
+      if (before.length) {
+        out.push({
+          rule: "core_or_pull_before_long_run",
+          title: "core or pull close to your long run",
+          detail: `${before.map((d) => DAYS[(d + 6) % 7]).join(" and ")}, then long on ${DAYS[dow - 1]}. Keep it light if you get tight.`,
+          basis: "Our judgment. The research on this is thin.",
+        });
+      }
+    }
+  }
+  const since = addDays(today, -6);
+  const limit = easyLimit(person.settings);
+  for (const r of person.runs.filter((x) => x.date >= since && x.date <= today)) {
+    if (r.run_type === "easy" && r.surface !== "treadmill" && limit && r.avg_hr > limit) {
+      out.push({
+        rule: "easy_run_too_hard",
+        title: "easy run wasn't easy",
+        detail: `${DAYS[dowOf(r.date) - 1]} averaged ${r.avg_hr} bpm, over the easy limit of ${limit}.`,
+        basis: "Measured against the heart rate zones entered in Run.",
+      });
+    }
+    if (r.run_type !== "easy" && r.run_type !== "strides" && runVsLift(r, person.lifts)?.key === "before") {
+      out.push({
+        rule: "run_before_lift",
+        title: `${runLabel(r.run_type).toLowerCase()} run right before lifting`,
+        detail: `${DAYS[dowOf(r.date) - 1]}. If strength is the goal that day, lift first or leave a few hours.`,
+        basis: "Studies favor lifting first when both are in one session.",
+      });
+    }
+  }
+  return out;
+}
+
+// ── Progress ────────────────────────────────────────────────────────────
+export const PROGRESS_WEEKS = 4;
+const MIN_EASY_RUNS = 3;
+
+// Speed per heartbeat on easy pavement runs, last 4 weeks vs the 4 before.
+function easyFitness(runs, today) {
+  const mean = (from, to) => {
+    const xs = runs.filter((r) => r.run_type === "easy" && r.surface === "pavement" && r.avg_hr > 0 && r.date > from && r.date <= to)
+      .map((r) => r.distance_mi / r.duration_sec / r.avg_hr);
+    return xs.length >= MIN_EASY_RUNS ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  };
+  const now = mean(addDays(today, -28), today);
+  const before = mean(addDays(today, -56), addDays(today, -28));
+  return now && before ? Math.round((now / before - 1) * 100) : null;
+}
+
+export function progressFor(person, today) {
+  const monday = mondayOf(today);
+  const weeks = Array.from({ length: PROGRESS_WEEKS }, (_, i) => resolveWeek(person, addDays(monday, -7 * (PROGRESS_WEEKS - 1 - i)), today));
+  // Today's sessions only count once they're done.
+  const due = weeks.flatMap((w) => w.days).filter((d) => d.date <= today)
+    .flatMap((d) => d.items).filter((s) => !s.extra && s.counts && (s.done || s.date < today));
+  return {
+    donePct: due.length ? Math.round((due.filter((s) => s.done).length / due.length) * 100) : null,
+    longest: person.runs.filter((r) => r.date > addDays(today, -56)).reduce((m, r) => Math.max(m, Number(r.distance_mi)), 0),
+    fitness: easyFitness(person.runs, today),
+    weekMiles: weeks.map((w) => ({ monday: w.monday, miles: w.milesDone })),
+  };
+}
+
+// ── Weekly export: the last 7 days for everyone on the program ──────────
+export function buildExport(people, today, shoes = []) {
+  const from = addDays(today, -6);
+  return {
+    from,
+    to: today,
+    athletes: people.map((p) => {
+      const plan = [...new Set([mondayOf(from), mondayOf(today)])].flatMap((m) => resolveWeek(p, m, today).days)
+        .filter((d) => d.date >= from && d.date <= today)
+        .flatMap((d) => d.items).filter((s) => !s.extra && s.counts)
+        .map((s) => ({ date: s.date, kind: s.kind, session: sessionLabel(s), status: s.done ? "done" : s.date === today ? "still planned" : "missed" }));
+      return {
+        name: p.name,
+        goal: p.program?.name || null,
+        goal_date: p.program?.goal_date || null,
+        planned: plan,
+        runs: p.runs.filter((r) => r.date >= from && r.date <= today).sort((a, b) => (a.date < b.date ? -1 : 1)).map((r) => ({
+          date: r.date, type: runLabel(r.run_type), surface: r.surface, distance_mi: Number(r.distance_mi), duration_sec: r.duration_sec,
+          pace_per_mi: formatPace(r.duration_sec / r.distance_mi), avg_hr: r.avg_hr, hr_zone: zoneOf(r.avg_hr, p.settings?.hr_zones), climb_ft: r.elevation_ft, effort: r.relative_effort,
+          shoe: shoes.find((s) => s.id === r.shoe_id)?.name || null, vs_lift: runVsLift(r, p.lifts)?.text || "No lift that day", notes: r.notes || "",
+        })),
+        lifts: p.lifts.filter((l) => l.date >= from && l.date <= today).sort((a, b) => (a.date < b.date ? -1 : 1))
+          .map((l) => ({ date: l.date, hard_sets: l.hard_sets, exercises: l.exercises })),
+        heads_up: headsUp(p, today).map((f) => ({ title: f.title, detail: f.detail })),
+      };
+    }),
+  };
+}
+
+// One flat table. Text that a spreadsheet would run as a formula gets a
+// leading apostrophe.
+export function exportToCsv(data) {
+  const cols = ["athlete", "date", "row", "session", "status", "distance_mi", "duration_min", "pace_per_mi", "avg_hr", "hr_zone", "climb_ft", "effort", "surface", "shoe", "vs_lift", "hard_sets", "details"];
+  const cell = (v) => {
+    if (v == null) return "";
+    const s = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows = data.athletes.flatMap((a) => [
+    ...a.planned.map((s) => ({ date: s.date, row: "plan", session: s.session, status: s.status })),
+    ...a.runs.map((r) => ({ ...r, row: "run", session: r.type, status: "done", duration_min: Math.round(r.duration_sec / 6) / 10, details: r.notes })),
+    ...a.lifts.map((l) => ({
+      date: l.date, row: "lift", session: "Lift", status: "done", hard_sets: l.hard_sets,
+      details: (l.exercises || []).map((e) => `${e.name}: ${e.top_set.weight_lb} lb x ${e.top_set.reps} @ RIR ${e.top_set.rir}, ${e.hard_sets} hard sets`).join("; "),
+    })),
+    ...a.heads_up.map((f) => ({ row: "heads up", session: f.title, details: f.detail })),
+  ].map((r) => ({ athlete: a.name, ...r })));
+  return [cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n");
+}

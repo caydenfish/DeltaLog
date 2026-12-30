@@ -1744,6 +1744,13 @@ export async function resetAllUserData(userId) {
   const { error: defaultsErr } = await supabase.from("exercise_defaults").delete().eq("user_id", userId);
   if (defaultsErr) throw defaultsErr;
 
+  // Program data (migration_080). Runs go before shoes; weeks go with
+  // their program. A table that doesn't exist yet has nothing to clear.
+  for (const table of ["runs", "shoes", "run_settings", "program_checks", "programs"]) {
+    const { error: programErr } = await supabase.from(table).delete().eq("user_id", userId);
+    if (programErr && programErr.code !== "PGRST205" && programErr.code !== "42P01") throw programErr;
+  }
+
   // Only removes exercises this user personally created — the shared
   // library (created_by is null) is untouched.
   const { error: customErr } = await supabase.from("exercises").delete().eq("created_by", userId);

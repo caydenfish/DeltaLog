@@ -162,11 +162,23 @@ const SECTIONS = [
     ],
   },
   {
-    title: "Program Generator",
+    title: "Program & Targets",
     items: [
       {
-        term: "Training Program",
-        body: "A multi-week block built around one Training Focus, with a set duration and a scheduled deload in the final week. Progress through it is tracked by sessions completed, not the calendar — a missed week just waits for you rather than desyncing the plan.",
+        term: "Program",
+        body: "A week you write yourself: lifts, runs and anything else, on the days you choose. It repeats until you change it, and changing it never rewrites past weeks. What you log links to it by itself: same day first, and if you missed a session, the same kind of run or workout on another day that week makes it up. A different kind shows as an extra and leaves the planned one open. Anything else, tap to tick it off.",
+      },
+      {
+        term: "Training Partner",
+        body: "One friend you share your program with. You each see the other's week, runs (including heart rate, zones and notes) and finished lifts, but not body weight or workout notes. Either of you can stop at any time, and removing the friend stops it too.",
+      },
+      {
+        term: "Heart Rate Zones",
+        body: "You type these in yourself, under Run, from your watch or a lab test. We don't guess them from your age, because those formulas can be well off for any one person. They label your runs and set the limit for the easy run heads-up.",
+      },
+      {
+        term: "Easy Run Fitness",
+        body: "How fast you run for each heartbeat on easy pavement runs, comparing the last four weeks with the four before. Up means the same effort is getting you further. Heat, hills and tired legs move it too, so read the trend, not one week.",
       },
       {
         term: "Double Progression",
@@ -183,14 +195,6 @@ const SECTIONS = [
       {
         term: "Back Off This Exercise",
         body: "A deliberate step down on one lift, without touching the rest of your workout. Tap the target to find it. Too heavy restarts you from what you can do now. Worn down keeps the weight and halves the sets for a week. Form goes about 10% lighter until you end it. If something hurts, you pick the weight. Backing off for a short time won't cost you muscle, but there's no good evidence it speeds up gains either, and nobody has tested it on a single exercise, so how far to cut is our judgment.",
-      },
-      {
-        term: "Deload Week",
-        body: "The scheduled final week of a program block: volume and intensity are cut on purpose so you recover before starting the next one. Not optional — it's baked into every block's duration.",
-      },
-      {
-        term: "Program Coach",
-        body: "The short line shown next to a program-prescribed target explaining why it moved (hit the top of your rep range, easing back in after a layoff, holding steady through a plateau, and so on) — so a number never changes without a reason attached.",
       },
     ],
   },

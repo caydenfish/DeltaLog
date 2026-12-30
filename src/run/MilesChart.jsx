@@ -1,0 +1,24 @@
+import { dayLabel, miles, mondayOf } from "../program/plan";
+import { T } from "../program/ui";
+
+const BAR_H = 58;
+
+// people: [{ id, color, weekMiles: [{ monday, miles }] }]
+export default function MilesChart({ people, today }) {
+  const top = Math.max(1, ...people.flatMap((p) => p.weekMiles.map((w) => w.miles)));
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(${people[0].weekMiles.length}, minmax(0, 1fr))` }}>
+      {people[0].weekMiles.map((w, i) => (
+        <div key={w.monday} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+          <div style={{ height: BAR_H + 20, display: "flex", alignItems: "flex-end", gap: 4 }}>
+            {people.map((p) => {
+              const v = p.weekMiles[i].miles;
+              return <div key={p.id} style={{ width: 30, textAlign: "center", fontSize: 12, color: T.text }}>{miles(v)}<div style={{ height: v ? Math.max(2, (v / top) * BAR_H) : 1, marginTop: 2, borderRadius: "2px 2px 0 0", background: v ? p.color : T.line }} /></div>;
+            })}
+          </div>
+          <span style={{ fontSize: 12, color: T.soft }}>{w.monday === mondayOf(today) ? "This wk" : dayLabel(w.monday)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

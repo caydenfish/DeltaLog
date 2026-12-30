@@ -208,6 +208,16 @@ export function IconHome({ size = 16, style }) {
   );
 }
 
+export function IconShoe({ size = 16, style }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" style={{ display: "inline-block", verticalAlign: "middle", ...style }} {...base}>
+      <path d="M3 17.5V8.2c0-.7.8-1 1.3-.6 1.4 1.2 3 1.2 4.6-.4l.9-.9 4.4 4.6c.8.8 1.8 1.3 2.9 1.5l1.7.3c1.3.2 2.2 1.3 2.2 2.6v2.2z" />
+      <path d="M3 14.5h18" />
+      <path d="M11.8 8.4l-1.6 1.4M13.8 10.5l-1.6 1.4" />
+    </svg>
+  );
+}
+
 export function IconBarbell({ size = 15, style }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" style={{ display: "inline-block", verticalAlign: "middle", ...style }} {...base}>

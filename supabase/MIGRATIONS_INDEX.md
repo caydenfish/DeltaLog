@@ -90,6 +90,7 @@ Favorite name = filename (minus `.sql`), description = the text here.
 | 073 | `migration_073_rep_schemes.sql` | Per-set rep targets (`rep_scheme jsonb`) on `template_exercises` and `workout_exercises`. Run before deploying v1.13.0. |
 | 078 | `migration_078_exercise_default_ideology.sql` | Per-exercise training focus override (`ideology text`) on `exercise_defaults`, so a switch sticks in future sessions. Run before deploying v1.30.0. |
 | 079 | `migration_079_exercise_deload.sql` | "Back off this exercise" record (`deload jsonb`) on `exercise_defaults`. Run before deploying v1.33.0. |
+| 080 | `migration_080_program_week.sql` | Running and Program: week-based `programs`, `program_weeks`, `program_checks`, `runs`, `run_settings`, `shoes`, `program_partners` and partner read access. Needs 076. Run before deploying v1.35.0. |
 
 ## Tools (not part of the sequence — never run automatically, no number)
 
