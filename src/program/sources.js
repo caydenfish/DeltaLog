@@ -22,7 +22,19 @@ export const SOURCES = {
   lucia: { cite: "Lucía et al., 2000", url: "https://pubmed.ncbi.nlm.nih.gov/11039652/" },
   talk: { cite: "Talk Test and thresholds, J Sports Sci, 2011", url: "https://pubmed.ncbi.nlm.nih.gov/21774751/" },
   vickers: { cite: "Vickers and Vertosick, BMC Sports Sci Med Rehabil, 2016", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC5000509/" },
+  alvero: { cite: "Alvero-Cruz et al., Frontiers in Physiology, 2019", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6848386/" },
+  nuuttila22: { cite: "Nuuttila et al., Med Sci Sports Exerc, 2022", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC9473708/" },
+  ristanovic: { cite: "Ristanović et al., Frontiers in Psychology, 2023", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC10771621/" },
 };
+
+export const RACE_SCIENCE = [
+  { title: "How today's time is worked out", grade: "some", sources: ["vickers"], text: "Riegel's formula turns one hard effort into a time at another distance. In a survey of 2,303 runners it held up through the half marathon. For half of marathoners it was at least 10 minutes too fast, so we add 10 minutes there. The best zone test or race (5K or longer) of your last 8 weeks counts, since a bad day can hide fitness." },
+  { title: "Why it's a range", grade: "some", sources: ["alvero"], text: "When 23 recreational men were tested with a 12-minute run, their half marathon predictions were typically off by about 4%. That's the range here: about 2 in 3 results should land inside it. Heat, hills and a bad night can still put you outside." },
+  { title: "How much you might improve", grade: "some", sources: ["nuuttila22"], text: "30 recreational runners trained for 12 weeks. 10K times fell 2.9% on a fixed plan and 6.2% when training was adjusted to recovery. We start from 2.9%, never assume more than 6.2%, and stop counting at 12 weeks. It was a small study over 10K, so for other distances it's a best guess." },
+  { title: "Your own trend takes over", grade: "practice", sources: [], text: "Once your tests or races span 4 weeks, your own rate of change starts replacing the study's. After 8 weeks it counts for half. The weighting is our judgment." },
+  { title: "The chance of hitting a goal", grade: "practice", sources: [], text: "It combines both ranges above, assuming results spread evenly around the projection. Treat it as rough. It also assumes you do the training, on a flat course in mild weather." },
+  { title: "Why an even pace", grade: "some", sources: ["ristanovic"], text: "Across 133,268 half marathon finishes, better runners slowed down less. That doesn't prove an even pace made them faster, but starting too fast is the usual way to slow down." },
+];
 
 export const ZONE_SCIENCE = [
   { title: "Why a test and not your age", grade: "some", sources: ["mcgehee"], text: "A hard 30-minute solo run gave the same threshold heart rate as a lab test on average in 27 competitive runners. For any one person it was typically off by about 8 beats, so check it against how the run feels." },

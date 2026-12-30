@@ -189,6 +189,10 @@ const SECTIONS = [
         body: "Under Program, Build it for me asks for your race, your current miles, your longest recent run and your week, then writes every week to race day. The long run never goes over 10% past your longest in the last 4 weeks. Most running stays easy, hard runs start small, every 4th week is lighter, miles taper before the race, and hard runs stay clear of leg day where your week allows. Tap any reason on the plan to see its source and how strong the evidence is. If you miss time, open Edit and use Rebuild the runs to start again from where you are. It's general guidance, not medical advice.",
       },
       {
+        term: "Projected Time & Goals",
+        body: "Under Progress in a program with a race date. The projection comes from your best zone test or named race in the last 8 weeks, never from easy runs. It's shown as a range because predictions like this are typically off by about 4%. Race day adds the improvement runners usually see, then leans on your own trend as you do more tests. On track means a 50% chance or better, Ambitious means 15 to 50%, and below that it's out of reach for that date. It assumes a flat course, mild weather and that you do the training. Your goal never changes your training paces. People in your program can see your goal and projection.",
+      },
+      {
         term: "Default Shoes",
         body: "In Shoes, choose which types of run a pair is the default for. That pair is suggested when the run is planned and picked when you log it. You can always choose another. With no default, you get the pair you last wore for that type of run. A pair that's not in rotation doesn't come up when you log a run. Races you add to a pair by hand are a record only and don't add miles; a run you log with a race name counts as both.",
       },

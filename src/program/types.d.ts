@@ -44,6 +44,7 @@ export interface LiftSummary {
 }
 export interface Person {
   id: string; name: string; program: Program | null; weeks: ProgramWeek[];
+  goal?: { race_miles: number; goal_sec: number | null } | null; // from race_goals
   checks: Set<string>; // "date|session_id"
   settings: RunSettings;
   runs: Run[]; lifts: (LiftSummary & { date: string })[];

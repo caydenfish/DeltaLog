@@ -95,7 +95,7 @@ export default function Coach({ data, program, weeks, goalDate, templates, track
           )}
           {[...warnings, ...(sharingWith ? [`${sharingWith} follows this plan too, but it's built from your miles. If theirs are far lower, they should make a separate plan.`] : [])].map((w) => <div key={w} role="note" style={{ paddingLeft: 10, borderLeft: `3px solid ${T.amber}`, fontSize: 14, lineHeight: 1.45, color: T.label }}>{w}</div>)}
           {!me.settings.hr_zones?.length && <div style={{ fontSize: 14, lineHeight: 1.45, color: T.label }}>Runs are set by heart rate zone. You haven't set yours yet, so each one shows how it should feel{tests ? " until you do the zone test in the plan" : ""}.</div>}
-          {test > 0 && <div style={{ fontSize: 14, color: T.label }}>Your last zone test points to about <b style={{ color: T.text }}>{clock(raceEstimate(Number(test), raceOf(race).miles))}</b> on race day{race === "full" ? ". Marathons usually run at least 10 minutes slower than this" : ""}.</div>}
+          {test > 0 && <div style={{ fontSize: 14, color: T.label }}>Your last zone test points to about <b style={{ color: T.text }}>{clock(raceEstimate(Number(test), raceOf(race).miles))}</b> if you raced today{race === "full" ? ", and marathons usually run at least 10 minutes slower" : ""}. Save the plan, then set a goal time under Progress.</div>}
           <section>
             <h2 style={{ ...section, marginBottom: 2 }}>Week 1</h2>
             {plan.weeks[0].sessions.filter((s) => tracks[s.kind] !== false).map((s) => (

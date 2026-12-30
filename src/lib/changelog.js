@@ -9,6 +9,16 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.45.0": {
+    title: "Know your race time",
+    items: [
+      "See what you'd run today and what you're likely to run on race day, each with an honest range. It's under Progress in your program.",
+      "Set a goal time and find out if it's on track, ambitious or out of reach for the date, with a rough chance of hitting it.",
+      "Every zone test and race updates your trend, so you can watch the gap close.",
+      "Get even splits for race day. Training still goes by your heart rate zones, not your goal.",
+      "Sharing a program? You each have your own goal and can see each other's.",
+    ],
+  },
   "1.44.0": {
     title: "A coach for your running",
     items: [

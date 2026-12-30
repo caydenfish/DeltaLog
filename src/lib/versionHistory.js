@@ -5,6 +5,15 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.45.0",
+    date: "2026-12-30",
+    items: [
+      "migration_088: race_goals (one row per person per program; members read, you write your own) and zone_history.test_miles, filled by the keep_zone_history trigger.",
+      "program/raceTime.js: projection from the best 30-minute test or race of the last 56 days using Riegel 1.06 (Vickers 2016), plus 10 min for marathons; 4% typical error (Alvero-Cruz 2019); 2.9% expected gain over 12 weeks, capped at 6.2% (Nuuttila 2022), blended with the runner's own log-linear trend by span/(span + 8 weeks). judgeGoal() gives a normal-spread chance: 50% and up on track, 15% and up ambitious.",
+      "RaceGoal.jsx opens from Progress. Trail races aren't used. Pace plan falls back to the projection when the goal is out of reach.",
+    ],
+  },
+  {
     version: "1.44.0",
     date: "2026-12-30",
     items: [

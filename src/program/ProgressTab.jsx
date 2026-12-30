@@ -2,7 +2,9 @@ import { useMemo, useState } from "react";
 import { colorFor } from "../lib/social";
 import MilesChart from "../run/MilesChart";
 import { buildExport, exportToCsv, headsUp, exactMiles, progressFor } from "./plan";
-import { T, ErrorNote, outline, section } from "./ui";
+import RaceGoal from "./RaceGoal";
+import { VERDICTS, effortsFor, judgeGoal, projection, raceMilesFor, timeText } from "./raceTime";
+import { T, ErrorNote, Overlay, outline, section } from "./ui";
 
 const fitnessText = (n) => (n == null ? "Not yet" : Math.abs(n) < 2 ? "Steady" : `${n > 0 ? "Up" : "Down"} ${Math.abs(n)}%`);
 
@@ -20,14 +22,17 @@ async function saveFile(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
-export default function ProgressTab({ program, today, shoes, tracks, daysOut }) {
+export default function ProgressTab({ user, program, today, shoes, races, reload, tracks, daysOut }) {
   const [choosing, setChoosing] = useState(false);
+  const [goalOpen, setGoalOpen] = useState(false);
   const [exportError, setExportError] = useState(null);
   const people = useMemo(() => program.people.map((p, i) => ({
     ...p, color: i ? colorFor(p.id) : T.accent, stats: progressFor(p, today), flags: headsUp(p, today),
   })), [program, today]);
   const cols = `minmax(${people.length > 2 ? "110px" : "0"}, 1.5fr) repeat(${people.length}, minmax(${people.length > 2 ? "76px" : "0"}, 1fr))`;
   const hasRuns = tracks.run && people.some((p) => p.runs.length > 0);
+  const racing = tracks.run && program.goal_date >= today;
+  const times = racing ? people.map((p, i) => ({ who: p, goal: p.goal?.goal_sec, p: projection(effortsFor(p, i ? [] : races), raceMilesFor(p), today, program.goal_date) })) : [];
   const flags = people.flatMap((p) => p.flags.map((f) => ({ ...f, who: p })));
 
   const rows = [
@@ -64,6 +69,20 @@ export default function ProgressTab({ program, today, shoes, tracks, daysOut }) 
         {hasRuns && people.some((p) => p.stats.fitness == null) && <div style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.4, color: T.soft }}>Easy run fitness needs 3 easy pavement runs with heart rate in each of the last two 4-week blocks.</div>}
       </section>
 
+      {racing && (
+        <section>
+          <h2 style={{ ...section, marginBottom: 2 }}>Race time</h2>
+          {times.map(({ who, goal, p }, i) => (
+            <div key={who.id} style={{ minHeight: 52, padding: "6px 0", display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto", columnGap: 18, alignItems: "center", borderBottom: `1px solid ${T.surface2}`, fontSize: 14 }}>
+              <span style={{ minWidth: 0 }}><Dot color={who.color} inline /> {who.name}<span style={{ display: "block", fontSize: 12.5, color: T.soft }}>{p && goal ? VERDICTS[judgeGoal(p, goal).key].label : p ? "No goal yet" : i ? "No test or race yet" : "Needs a zone test or a race"}</span></span>
+              <Time label="projected" sec={p?.day} />
+              <Time label="goal" sec={goal} />
+            </div>
+          ))}
+          <button onClick={() => setGoalOpen(true)} style={{ ...outline, width: "100%", marginTop: 10 }}>{people[0].goal?.goal_sec ? "My race time" : "Set my goal time"}</button>
+        </section>
+      )}
+
       {hasRuns && (
         <section>
           <h2 style={{ ...section, marginBottom: 8 }}>Weekly miles</h2>
@@ -93,8 +112,10 @@ export default function ProgressTab({ program, today, shoes, tracks, daysOut }) 
         ) : <button onClick={() => setChoosing(true)} style={{ ...outline, height: 48 }}>Export this week</button>}
         <ErrorNote>{exportError}</ErrorNote>
       </section>
+      {goalOpen && <Overlay><RaceGoal user={user} program={program} me={program.people[0]} races={races} today={today} onClose={() => setGoalOpen(false)} onSaved={() => { setGoalOpen(false); reload(); }} /></Overlay>}
     </div>
   );
 }
 
+const Time = ({ label, sec }) => <span style={{ minWidth: 52, textAlign: "right" }}><b style={{ display: "block", fontWeight: 600 }}>{sec ? timeText(sec) : "–"}</b><span style={{ fontSize: 12, color: T.soft }}>{label}</span></span>;
 const Dot = ({ color, inline }) => <span style={{ flexShrink: 0, display: inline ? "inline-block" : "block", width: 8, height: 8, marginRight: inline ? 2 : 0, borderRadius: 4, background: color }} />;

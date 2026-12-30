@@ -116,7 +116,7 @@ export default function ProgramScreen({ user, training, openId, tracks, onStartL
           </div>
           {tab === "week"
             ? <WeekTab key={program.id} program={program} today={today} shoes={data.shoes} tracks={tracks} busy={busy} onOpen={openSession} onStartLift={onStartLift} onLogRun={(date) => onLogRun({ date, session: null, run: null })} />
-            : <ProgressTab key={program.id} program={program} today={today} shoes={data.shoes} tracks={tracks} daysOut={daysOut} />}
+            : <ProgressTab key={program.id} user={user} program={program} today={today} shoes={data.shoes} races={data.races} reload={reload} tracks={tracks} daysOut={daysOut} />}
         </>
       )}
 

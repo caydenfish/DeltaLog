@@ -98,6 +98,7 @@ Favorite name = filename (minus `.sql`), description = the text here.
 | 085 | `migration_085_recovery_runs.sql` | Recovery as a run type. Run after 084, right before deploying v1.40.0. |
 | 086 | `migration_086_shoe_races_and_sold.sql` | Optional shoe nickname, retired or sold with a reason, and races. Run after 085, right before deploying v1.41.0. |
 | 087 | `migration_087_zones_that_keep_up.sql` | When heart rate zones were set, the test they came from, and `zone_history` so runs keep the zones of their day. Run after 086, right before deploying v1.44.0. |
+| 088 | `migration_088_race_goals.sql` | Goal time per person per program, and test distances kept in `zone_history`. Run after 087, right before deploying v1.45.0. |
 
 ## Tools (not part of the sequence — never run automatically, no number)
 
