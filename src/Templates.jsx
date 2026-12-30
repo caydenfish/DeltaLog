@@ -6,6 +6,9 @@ import { subscribeTaxonomy, getTaxonomyVersion, genericBucket, MUSCLE_COLORS, is
 import { subscribeBodyMapRegions, getBodyMapRegionVersion } from "./lib/bodyMapRegions";
 import { getPrefs, defaultWorkingSets } from "./lib/prefs";
 import { IDEOLOGIES } from "./lib/ideologies";
+import { FOCUS_RANGES } from "./WeeklyVolume";
+import { GUIDE_DAYS, SESSION_MAX, buildFromHistory, guessDay, guideFor, sessionTarget } from "./lib/templateGuide";
+import { formatSets } from "./lib/volume";
 import { summarizeScheme, resizeScheme } from "./lib/repScheme";
 import BodyHeatmap from "./BodyHeatmap";
 import RepSchemeEditor from "./RepSchemeEditor";
@@ -74,6 +77,46 @@ function estimateMinutes(picks) {
   return Math.max(5, Math.round(sec / 60 / 5) * 5);
 }
 
+// What kind of day, and how often. Shared by the most-used sheet and the
+// set guide.
+function PlanChoices({ plan, onPlan }) {
+  const chip = (on) => ({ minHeight: 40, padding: "0 14px", border: `1px solid ${on ? T.accent : T.line}`, borderRadius: BTN_RADIUS, background: on ? "rgba(196,163,90,0.16)" : T.surface2, color: T.text, fontSize: 14, fontWeight: on ? 600 : 400 });
+  return (
+    <>
+      <div role="group" aria-label="Kind of day" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {GUIDE_DAYS.map((d) => <button key={d.key} type="button" aria-pressed={plan.day === d.key} onClick={() => onPlan({ ...plan, day: d.key })} style={chip(plan.day === d.key)}>{d.label}</button>)}
+      </div>
+      <div role="group" aria-label="Times per week" style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10 }}>
+        <span style={{ flex: 1, fontSize: 14, color: T.text }}>Times a week</span>
+        {[1, 2, 3].map((n) => <button key={n} type="button" aria-pressed={plan.perWeek === n} onClick={() => onPlan({ ...plan, perWeek: n })} style={{ ...chip(plan.perWeek === n), width: 44, padding: 0 }}>{n}</button>)}
+      </div>
+    </>
+  );
+}
+
+// Planned sets per muscle against what the day needs, with a one-tap fix.
+function SetGuide({ plan, onPlan, rows, onRaise, onAdd }) {
+  const fix = { flexShrink: 0, maxWidth: "58%", minHeight: 40, padding: "4px 10px", border: `1px solid ${T.line}`, borderRadius: BTN_RADIUS, background: T.surface2, color: T.text, fontSize: 13, fontWeight: 600, textAlign: "left", lineHeight: 1.25 };
+  const color = { ok: T.green, high: tc("#D9894A"), low: tc("#D9894A"), missing: tc("#D9894A") };
+  return (
+    <div style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 12, padding: 12, marginBottom: 12 }}>
+      <PlanChoices plan={plan} onPlan={onPlan} />
+      <div style={{ margin: "12px 0 4px", fontSize: 13, color: T.dim }}>Aim for <b style={{ color: T.text }}>{sessionTarget(plan)} sets</b> per muscle each time</div>
+      {rows.map((r) => (
+        <div key={r.key} style={{ minHeight: 48, padding: "4px 0", display: "flex", alignItems: "center", gap: 10, borderTop: `1px solid ${T.line}` }}>
+          <span aria-hidden="true" style={{ flexShrink: 0, width: 8, height: 8, borderRadius: 4, background: color[r.status] }} />
+          <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: T.text }}>{r.label}
+            <span style={{ display: "block", fontSize: 12.5, color: T.dim }}>{r.status === "missing" ? "Nothing for this part yet" : r.status === "high" ? `${formatSets(r.sets)} sets, past ${SESSION_MAX} adds little` : r.status === "ok" ? `${formatSets(r.sets)} sets, on target` : `${formatSets(r.sets)} of ${r.target} sets`}</span>
+          </span>
+          {r.raise ? <button type="button" onClick={() => onRaise(r.raise)} style={fix}>+1 set, {r.raise.short || r.raise.name}</button>
+            : r.suggestion ? <button type="button" onClick={() => onAdd(r.suggestion)} style={fix}>+ {r.suggestion.short || r.suggestion.name}</button> : null}
+        </div>
+      ))}
+      <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.45, color: T.dim }}>Assisting muscles count half. Works out to about {plan.weekly} sets a week per muscle, the low end of what research supports for your training focus. Beyond roughly {SESSION_MAX} in one session, extra sets show little added growth (Remmert, 2025). Which exercises to include is common practice, not a study result.</div>
+    </div>
+  );
+}
+
 // Bottom sheet frame used by the add/replace picker, action menus, and
 // dialogs. Pads for the home indicator.
 function Sheet({ children, onClose, full }) {
@@ -119,6 +162,8 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
   const [editingId, setEditingId] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const [showCoverage, setShowCoverage] = useState(false);
+  const [guide, setGuide] = useState(null); // { day, perWeek, weekly } while the set guide is open
+  const [auto, setAuto] = useState(null); // same shape, while the "most-used" sheet is open
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [undo, setUndo] = useState(null); // { pick, index } after a remove
@@ -189,16 +234,31 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
 
   // ---------------------------------------------------------------- builder
 
-  function openBuilder({ id = null, name: n = "", picks: p = [] }) {
+  // The guide aims at the low end of the weekly range for this focus.
+  const weekly = (FOCUS_RANGES[focus] || FOCUS_RANGES.Hypertrophy).min;
+
+  function openBuilder({ id = null, name: n = "", picks: p = [], guide: g = null }) {
     setEditingId(id);
     setName(n);
     setPicks(p);
     setExpandedId(null);
     setShowCoverage(false);
+    setGuide(g);
     setUndo(null);
     snapshot.current = JSON.stringify({ n, p });
     setMode("build");
-    if (p.length === 0) openPicker({ kind: "add" });
+    if (p.length === 0 && !g) openPicker({ kind: "add" });
+  }
+
+  function buildMostUsed() {
+    const day = GUIDE_DAYS.find((d) => d.key === auto.day);
+    openBuilder({ name: day.label, picks: buildFromHistory(library || [], auto, newPick, defaultWorkingSets()), guide: auto });
+    snapshot.current = ""; // built for you but not saved, so leaving asks first
+    setAuto(null);
+  }
+
+  function addSuggested(ex) {
+    setPicks((prev) => (prev.some((p) => p.id === ex.id) ? prev : [...prev, newPick(ex)]));
   }
 
   const dirty = mode === "build" && JSON.stringify({ n: name, p: picks }) !== snapshot.current;
@@ -496,6 +556,9 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
             <button onClick={() => openBuilder({})} style={{ width: "100%", padding: "14px 0", border: "none", background: T.accent, color: T.bg, fontSize: 16, fontWeight: 700, marginBottom: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>
               <IconPlus size={16} /> New template
             </button>
+            <button onClick={() => setAuto({ day: "push", perWeek: 2, weekly })} disabled={!library} style={{ width: "100%", minHeight: 48, padding: "10px 0", border: `1px solid ${T.line}`, background: T.surface, color: T.text, fontSize: 16, fontWeight: 700, marginBottom: 14, marginTop: -4, opacity: library ? 1 : 0.5, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>
+              Build from my most-used
+            </button>
             {templates === null && <InlineLoading />}
             {templates !== null && templates.length === 0 && (
               <div style={{ color: T.dim, fontSize: 13, textAlign: "center", padding: "24px 20px", border: `1px dashed ${T.line}`, borderRadius: 12, lineHeight: 1.5 }}>
@@ -555,6 +618,9 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
                 <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: T.dim, ...ellipsis }}>
                   {picks.length === 0 ? "No exercises yet" : `${picks.length} exercise${picks.length === 1 ? "" : "s"} · ${totalSets} sets · ~${estimateMinutes(picks)} min`}
                 </div>
+                <button onClick={() => setGuide(guide ? null : { day: guessDay(picks), perWeek: 2, weekly })} aria-expanded={!!guide} style={{ flexShrink: 0, background: "none", border: "none", color: guide ? T.text : T.dim, fontSize: 12.5, fontWeight: 600, display: "flex", alignItems: "center", gap: 4, minHeight: 32, padding: 0 }}>
+                  Set guide {guide ? <IconChevronUp size={12} /> : <IconChevronDown size={12} />}
+                </button>
                 {picks.length > 0 && (
                   <button onClick={() => setShowCoverage(!showCoverage)} style={{ flexShrink: 0, background: "none", border: "none", color: showCoverage ? T.text : T.dim, fontSize: 12.5, fontWeight: 600, display: "flex", alignItems: "center", gap: 4, padding: 0, whiteSpace: "nowrap" }}>
                     Coverage {showCoverage ? <IconChevronUp size={12} /> : <IconChevronDown size={12} />}
@@ -574,6 +640,15 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
             </div>
 
             <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 16px 16px" }}>
+              {guide && (
+                <SetGuide
+                  plan={guide}
+                  onPlan={setGuide}
+                  rows={guideFor(picks, guide, library || [])}
+                  onRaise={(p) => updatePick(p.id, { planned: p.planned + 1 })}
+                  onAdd={addSuggested}
+                />
+              )}
               {showCoverage && picks.length > 0 && (
                 <div style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 12, padding: 12, marginBottom: 12 }}>
                   <BodyHeatmap primary={heat.primary} secondary={heat.secondary} fullBodySets={heat.fullBodySets} entries={heatmapEntries} />
@@ -721,6 +796,17 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
               </button>
             </div>
           )}
+        </Sheet>
+      )}
+
+      {auto && (
+        <Sheet onClose={() => setAuto(null)}>
+          <div style={{ padding: "18px 16px 16px" }}>
+            <div style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 21, fontWeight: 700, color: T.text }}>Build from my most-used</div>
+            <div style={{ margin: "4px 0 16px", fontSize: 14, lineHeight: 1.45, color: T.dim }}>Uses the exercises you've logged most, with enough sets for each muscle. You can change anything after.</div>
+            <PlanChoices plan={auto} onPlan={setAuto} />
+            <button onClick={buildMostUsed} style={{ width: "100%", height: 50, marginTop: 18, border: "none", background: T.accent, color: T.bg, fontSize: 16, fontWeight: 700, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>Build template</button>
+          </div>
         </Sheet>
       )}
 

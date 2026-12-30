@@ -102,7 +102,7 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
         <Field label={shoes.length ? "Shoes" : "Shoes (add a pair on the Run screen)"}>
           <select value={shoe} onChange={(e) => setShoe(e.target.value)} disabled={!shoes.length} style={input}>
             <option value="">None</option>
-            {shoes.map((s) => <option key={s.id} value={s.id}>{s.name}, {Math.round(s.total_mi)} mi</option>)}
+            {shoes.map((s) => <option key={s.id} value={s.id}>{s.name}{s.color ? ` (${s.color})` : ""}, {Math.round(s.total_mi)} mi</option>)}
           </select>
         </Field>
         <Field label="Notes"><input value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} placeholder="How did it feel?" style={input} /></Field>

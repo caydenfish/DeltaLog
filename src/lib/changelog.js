@@ -9,6 +9,17 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.36.0": {
+    title: "More programs, more people",
+    items: [
+      "Run several programs at once, each with its own goal and people. Tap Add people in Program to bring in friends. Everyone gets their own week to change.",
+      "Build a template from the exercises you log most, with enough sets for each muscle.",
+      "New Set guide in the template builder: see which muscles are short and fix them in a tap.",
+      "Shoes now have brand, model, color and notes.",
+      "Heart rate zones: the first is just under a number, the last just over one.",
+      "Settings are split into Lift, Run and General.",
+    ],
+  },
   "1.35.0": {
     title: "Running, and your own Program",
     items: [

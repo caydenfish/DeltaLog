@@ -86,7 +86,7 @@ function FieldCard({ children }) {
 // menu's "Training preferences" shortcut uses initialScreen="training"),
 // with the sub-screen's back button calling onExit instead of returning
 // to a top-level tile grid that was never shown.
-export default function Preferences({ user, value, onChange, fields, onApplyRestToAll, filterQuery, initialScreen = null, onExit }) {
+export default function Preferences({ user, value, onChange, fields, onApplyRestToAll, filterQuery, initialScreen = null, onExit, hideTraining = false }) {
   const show = (key) => !fields || fields.includes(key);
   const controlled = value !== undefined && onChange !== undefined;
   const [confirmApplyAll, setConfirmApplyAll] = useState(false);
@@ -928,7 +928,7 @@ export default function Preferences({ user, value, onChange, fields, onApplyRest
           {!searchActive && (
             <TileGrid style={{ marginBottom: 12 }}>
               <SettingsTile icon={<IconWeight size={20} />} title="Units" subtitle="Weight and clock" value={units} onClick={() => setScreen("units")} />
-              <SettingsTile icon={<IconSliders size={20} />} title="Training" subtitle="Focus, timers, muscles" onClick={() => setScreen("training")} />
+              {!hideTraining && <SettingsTile icon={<IconSliders size={20} />} title="Lifting" subtitle="Focus, timers, muscles" onClick={() => setScreen("training")} />}
               <SettingsTile icon={<IconTheme size={20} />} title="Theme" subtitle="Colors" value={THEME_META.name} onClick={() => setScreen("theme")} />
               {grouped && (
                 // Locked until the Strava backend ships: no onClick, no
@@ -1009,7 +1009,7 @@ export default function Preferences({ user, value, onChange, fields, onApplyRest
       )}
 
       {screen === "training" && (
-        <SubScreen title="Training" eyebrow="Preferences" onBack={() => { setOpenTrainingSection(null); leaveScreen(); }}>
+        <SubScreen title="Lifting" eyebrow="Preferences" onBack={() => { setOpenTrainingSection(null); leaveScreen(); }}>
           <TileGrid>
             {TRAINING_SECTIONS.map((sec) => (
               <SettingsTile key={sec.key} icon={sec.icon} title={sec.title} subtitle={sec.subtitle} value={sec.value} onClick={() => setOpenTrainingSection(sec.key)} />

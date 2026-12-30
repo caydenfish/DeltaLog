@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchTemplates } from "../lib/queries";
-import { displayName, fetchFriends } from "../lib/social";
 import { BTN_RADIUS, BTN_TEXT } from "../lib/buttons";
-import { endPartner, endProgram, invitePartner, saveWeek, templateMuscles } from "./api";
+import { endProgram, removeFromProgram, saveWeek, templateMuscles } from "./api";
 import { DAYS, RUN_TYPES, focusOf, mondayOf, sessionLabel, sessionsForWeek } from "./plan";
 import { T, TINT, Header, Field, ErrorNote, input, hero, outline, quiet, section } from "./ui";
 
@@ -12,11 +11,11 @@ const OTHERS = ["Yoga", "Mobility", "Core", "Walk"];
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const chip = { minHeight: 44, padding: "6px 14px", border: `1px solid ${T.control}`, borderRadius: BTN_RADIUS, background: T.surface2, color: T.text, fontFamily: "inherit", fontSize: 14, maxWidth: "100%", overflowWrap: "anywhere" };
 
-export default function EditWeek({ user, data, tracks, onCancel, onDone, onPartnerChange }) {
-  const program = data.me.program;
+export default function EditWeek({ user, program, today, tracks, onCancel, onDone }) {
+  const canRename = !program || program.isOwner;
   const [name, setName] = useState(program?.name || "");
   const [goalDate, setGoalDate] = useState(program?.goal_date || "");
-  const [sessions, setSessions] = useState(() => sessionsForWeek(data.rawWeeks, mondayOf(data.today)));
+  const [sessions, setSessions] = useState(() => sessionsForWeek(program?.rawWeeks, mondayOf(today)));
   const [adding, setAdding] = useState(null); // dow
   const kinds = KINDS.filter(([k]) => tracks[k] !== false);
   const [kind, setKind] = useState(kinds[0][0]);
@@ -42,24 +41,25 @@ export default function EditWeek({ user, data, tracks, onCancel, onDone, onPartn
   async function save() {
     setSaving(true); setError(null);
     try {
-      await saveWeek(user.id, program, { name: name.trim() || null, goalDate: goalDate || null, sessions });
-      onDone();
+      onDone(await saveWeek(user.id, program, { name: name.trim() || null, goalDate: goalDate || null, sessions }));
     } catch (e) { setError(e.message); setSaving(false); }
   }
   async function end() {
     setSaving(true); setError(null);
-    try { await endProgram(program.id); onDone(); } catch (e) { setError(e.message); setSaving(false); }
+    try { await (program.isOwner ? endProgram(program.id) : removeFromProgram(program.id, user.id)); onDone(null); } catch (e) { setError(e.message); setSaving(false); }
   }
 
   return (
     <>
-      <Header title={program ? "EDIT WEEK" : "MY WEEK"}><button onClick={onCancel} style={quiet}>Cancel</button></Header>
+      <Header title={program ? "EDIT WEEK" : "NEW PROGRAM"}><button onClick={onCancel} style={quiet}>Cancel</button></Header>
       <div onChange={() => setError(null)} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 16px 20px" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr)", gap: 10 }}>
-          <Field label="Goal (optional)"><input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="Half marathon" style={input} /></Field>
+        {canRename && (
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr)", gap: 10 }}>
+          <Field label="Program name"><input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="Half marathon" style={input} /></Field>
           <Field label="Date (optional)"><input type="date" value={goalDate} onChange={(e) => setGoalDate(e.target.value)} style={{ ...input, padding: "0 8px", minWidth: 0, WebkitAppearance: "none", appearance: "none" }} /></Field>
         </div>
-        <div style={{ padding: "10px 0 4px", fontSize: 13, color: T.soft }}>This week repeats until you change it.</div>
+        )}
+        <div style={{ padding: "10px 0 4px", fontSize: 13, color: T.soft }}>{program && program.people.length > 1 ? "This is your week. It repeats until you change it, and nobody else's changes." : "This week repeats until you change it."}</div>
         {DAYS.map((day, i) => {
           const items = sessions.filter((s) => s.dow === i + 1 && tracks[s.kind] !== false); // hidden ones are kept, just not shown
           return (
@@ -77,13 +77,12 @@ export default function EditWeek({ user, data, tracks, onCancel, onDone, onPartn
             </div>
           );
         })}
-        {program && <Partner data={data} onChange={onPartnerChange} />}
         {program && (confirmEnd ? (
           <div style={{ marginTop: 20, padding: 12, border: `1px solid ${T.line}`, borderRadius: 8 }}>
-            <div style={{ marginBottom: 10, fontSize: 13.5, lineHeight: 1.4, color: T.label }}>End this program? Your runs and workouts stay. The weekly plan goes away.</div>
-            <div style={{ display: "flex", gap: 8 }}><button onClick={() => setConfirmEnd(false)} style={{ ...outline, flex: 1 }}>Keep it</button><button onClick={end} disabled={saving} style={{ ...outline, flex: 1, color: T.danger }}>End program</button></div>
+            <div style={{ marginBottom: 10, fontSize: 13.5, lineHeight: 1.4, color: T.label }}>{program.isOwner ? `End this program${program.members.length > 1 ? " for everyone in it" : ""}? Runs and workouts stay. The weekly plan goes away.` : "Leave this program? Your runs and workouts stay. You'll stop seeing each other's training here."}</div>
+            <div style={{ display: "flex", gap: 8 }}><button onClick={() => setConfirmEnd(false)} style={{ ...outline, flex: 1 }}>Keep it</button><button onClick={end} disabled={saving} style={{ ...outline, flex: 1, color: T.danger }}>{program.isOwner ? "End program" : "Leave"}</button></div>
           </div>
-        ) : <button onClick={() => setConfirmEnd(true)} style={{ ...quiet, marginTop: 12, padding: 0, fontSize: 14 }}>End program</button>)}
+        ) : <button onClick={() => setConfirmEnd(true)} style={{ ...quiet, marginTop: 12, padding: 0, fontSize: 14 }}>{program.isOwner ? "End program" : "Leave program"}</button>)}
       </div>
 
       {adding == null ? (
@@ -134,50 +133,3 @@ export default function EditWeek({ user, data, tracks, onCancel, onDone, onPartn
 const Hint = ({ children, style }) => <div style={{ marginBottom: 6, fontSize: 12.5, color: T.soft, ...style }}>{children}</div>;
 const Wrap = ({ children }) => <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{children}</div>;
 
-// One optional training partner, picked from friends. Takes effect at
-// once, separately from Save week.
-function Partner({ data, onChange }) {
-  const [friends, setFriends] = useState(null);
-  const [open, setOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const active = data.links.find((l) => l.status === "active");
-  const sent = data.links.find((l) => l.status === "pending" && l.direction === "outgoing");
-  const other = active || sent;
-
-  async function act(fn) {
-    setBusy(true); setError(null);
-    try { await fn(); await onChange(); setOpen(false); setConfirming(false); } catch (e) { setError(e.message); }
-    setBusy(false);
-  }
-  function openList() {
-    setOpen(true);
-    fetchFriends().then((r) => setFriends(r.friends)).catch((e) => setError(e.message));
-  }
-
-  return (
-    <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 8 }}>
-      <h2 style={section}>Training partner</h2>
-      {other ? (
-        <>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, fontSize: 14 }}>
-            <span style={{ minWidth: 0 }}>{active ? "Shared with " : "Waiting for "}<b>{displayName(other)}</b>{active ? "" : " to accept in Program"}</span>
-            {!confirming && <button disabled={busy} onClick={() => (active ? setConfirming(true) : act(() => endPartner(other.user_id)))} style={{ ...quiet, flexShrink: 0 }}>{active ? "Stop" : "Cancel"}</button>}
-          </div>
-          {confirming && <div style={{ display: "flex", gap: 8 }}><button onClick={() => setConfirming(false)} style={{ ...outline, flex: 1 }}>Keep sharing</button><button disabled={busy} onClick={() => act(() => endPartner(other.user_id))} style={{ ...outline, flex: 1, color: T.danger }}>Stop sharing</button></div>}
-        </>
-      ) : !open ? (
-        <button onClick={openList} style={outline}>Add a friend</button>
-      ) : (
-        <>
-          <Hint style={{ margin: 0, lineHeight: 1.4 }}>You'll see each other's plan, runs (with heart rate and notes) and finished lifts.</Hint>
-          {friends === null && !error && <Hint>Loading…</Hint>}
-          {friends?.length === 0 && <Hint>No friends yet. Add them in Friends first.</Hint>}
-          {friends?.length > 0 && <Wrap>{friends.map((f) => <button key={f.user_id} disabled={busy} onClick={() => act(() => invitePartner(f.user_id))} style={chip}>Invite {displayName(f)}</button>)}</Wrap>}
-        </>
-      )}
-      <ErrorNote>{error}</ErrorNote>
-    </div>
-  );
-}

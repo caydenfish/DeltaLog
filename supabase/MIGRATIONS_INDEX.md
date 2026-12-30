@@ -91,6 +91,7 @@ Favorite name = filename (minus `.sql`), description = the text here.
 | 078 | `migration_078_exercise_default_ideology.sql` | Per-exercise training focus override (`ideology text`) on `exercise_defaults`, so a switch sticks in future sessions. Run before deploying v1.30.0. |
 | 079 | `migration_079_exercise_deload.sql` | "Back off this exercise" record (`deload jsonb`) on `exercise_defaults`. Run before deploying v1.33.0. |
 | 080 | `migration_080_program_week.sql` | Running and Program: week-based `programs`, `program_weeks`, `program_checks`, `runs`, `run_settings`, `shoes`, `program_partners` and partner read access. Needs 076. Run before deploying v1.35.0. |
+| 081 | `migration_081_programs_with_people.sql` | Several programs per person with `program_members`, weeks per person, shoe details. Carries over 080's training partners. Run right before deploying v1.36.0. |
 
 ## Tools (not part of the sequence — never run automatically, no number)
 

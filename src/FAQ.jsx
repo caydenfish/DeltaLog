@@ -169,8 +169,8 @@ const SECTIONS = [
         body: "A week you write yourself: lifts, runs and anything else, on the days you choose. It repeats until you change it, and changing it never rewrites past weeks. What you log links to it by itself: same day first, and if you missed a session, the same kind of run or workout on another day that week makes it up. A different kind shows as an extra and leaves the planned one open. Anything else, tap to tick it off.",
       },
       {
-        term: "Training Partner",
-        body: "One friend you share your program with. You each see the other's week, runs (including heart rate, zones and notes) and finished lifts, but not body weight or workout notes. Either of you can stop at any time, and removing the friend stops it too.",
+        term: "People In A Program",
+        body: "Add friends to any program you made. They start with a copy of your week and then change their own; nobody edits anyone else's. Everyone in it sees each other's week, runs (including heart rate, zones and notes) and finished lifts, but not body weight or workout notes. Anyone can leave, the person who made it can remove people, and unfriending someone takes you out of each other's programs.",
       },
       {
         term: "Heart Rate Zones",
@@ -179,6 +179,10 @@ const SECTIONS = [
       {
         term: "Easy Run Fitness",
         body: "How fast you run for each heartbeat on easy pavement runs, comparing the last four weeks with the four before. Up means the same effort is getting you further. Heat, hills and tired legs move it too, so read the trend, not one week.",
+      },
+      {
+        term: "Set Guide",
+        body: "In the template builder, compares your planned sets for each muscle with what that kind of day needs. The target is the low end of the weekly range for your training focus, split across the times you'll do the template, and never more than about 11 per muscle in one session, because extra sets beyond that show little added growth (Remmert, 2025). Muscles that assist count half. Which exercises to include, like an incline press for upper chest, is common practice rather than a study result.",
       },
       {
         term: "Double Progression",

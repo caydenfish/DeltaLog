@@ -13,7 +13,7 @@ export interface PlannedSession {
   run_type?: RunType;
   distance_mi?: number;
 }
-export interface ProgramWeek { program_id: string; starts_on: string; sessions: PlannedSession[] }
+export interface ProgramWeek { program_id: string; user_id: string; starts_on: string; sessions: PlannedSession[] }
 export interface Program { id: string; user_id: string; name: string | null; goal_date: string | null; created_at: string }
 
 export interface Run {
@@ -22,9 +22,9 @@ export interface Run {
   avg_hr: number | null; elevation_ft: number | null; relative_effort: number | null;
   shoe_id: string | null; notes: string;
 }
-/** Zones are lowest first; easy_zone is 1-based */
+/** Lowest first. The first starts at 0 and the last ends at 250, meaning no limit. easy_zone is 1-based */
 export interface RunSettings { user_id: string; hr_zones: { low: number; high: number }[]; easy_zone: number }
-export interface Shoe { id: string; user_id: string; name: string; starting_mi: number; retire_at_mi: number; retired_at: string | null; readonly total_mi: number }
+export interface Shoe { id: string; user_id: string; name: string; brand: string | null; model: string | null; color: string | null; notes: string; starting_mi: number; retire_at_mi: number; retired_at: string | null; readonly total_mi: number }
 
 /** From program_lift_summary() */
 export interface LiftSummary {
@@ -36,4 +36,10 @@ export interface Person {
   checks: Set<string>; // "date|session_id"
   settings: RunSettings;
   runs: Run[]; lifts: (LiftSummary & { date: string })[];
+}
+
+/** One of data.programs from loadTraining(); people[0] is you */
+export interface SharedProgram {
+  id: string; name: string | null; goal_date: string | null; owner_id: string; isOwner: boolean; people: Person[];
+  members: { user_id: string; handle: string | null; first_name: string | null; last_initial: string; status: "invited" | "active"; joined_at: string | null }[];
 }

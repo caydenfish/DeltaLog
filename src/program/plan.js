@@ -152,13 +152,24 @@ export function runVsLift(run, lifts) {
 }
 
 // ── Heart rate zones: [{low, high}], lowest first ───────────────────────
+// The first zone is open at the bottom and the last at the top. A heart
+// rate that falls in a gap between two zones counts as the lower one.
 export function zoneOf(hr, zones) {
-  const i = (zones || []).findIndex((z) => hr >= z.low && hr <= z.high);
-  return hr && i >= 0 ? i + 1 : null;
+  if (!hr || !zones?.length) return null;
+  let n = 1;
+  zones.forEach((z, i) => { if (i && hr >= z.low) n = i + 1; });
+  return n;
 }
 export function easyLimit(settings) {
   const zones = settings?.hr_zones || [];
-  return zones.length ? zones[Math.min(settings.easy_zone, zones.length) - 1].high : null;
+  return zones.length > 1 ? zones[Math.min(settings.easy_zone, zones.length - 1) - 1].high : null;
+}
+
+// Today's sessions across every program you're in, without repeats.
+export function todaysSessions(programs, today) {
+  const seen = new Set();
+  return programs.flatMap((p) => resolveWeek(p.people[0], mondayOf(today), today).days[dowOf(today) - 1].items)
+    .filter((s) => !s.extra && !seen.has(s.label) && seen.add(s.label));
 }
 
 // Hides what someone has switched off, everywhere at once.

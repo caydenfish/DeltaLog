@@ -5,6 +5,18 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.36.0",
+    date: "2026-12-30",
+    items: [
+      "migration_081: program_members (owner always included, by trigger), program_weeks keyed by program, user and Monday, several active programs per person, shoes gain brand, model, color and notes. Partner policies now use shares_program(). Existing partners are carried over: the inviter's program becomes the shared one and the other person keeps their own week in it. program_partners and its functions stay for old clients and can be dropped later.",
+      "Joining copies the owner's current week. Only the owner can rename, invite, remove or end; members can leave. Unfriending removes each from the other's programs.",
+      "loadTraining returns programs[] with people[0] as you. A logged run or lift links to every program it fits. Home and Run merge today's sessions across programs without repeats. New People.jsx.",
+      "lib/templateGuide.js: buildFromHistory picks the most-logged exercise per muscle and fills sets to the target; guideFor drives the Set guide panel. Per-session target = low end of FOCUS_RANGES / times per week, capped at 11 (Remmert et al., 2025).",
+      "Heart rate zones: first and last are open-ended (stored as 0 and 250); a value in a gap between zones counts as the lower zone.",
+      "Settings: Lift (templates, library, machine names, lifting preferences), Run (shoes, zones), General.",
+    ],
+  },
+  {
     version: "1.35.0",
     date: "2026-12-30",
     items: [

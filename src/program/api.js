@@ -1,5 +1,6 @@
-// Running and Program data (migration_080). Reads always name the user: a training
-// partner's rows are readable too, so an unfiltered query would mix them in.
+// Running and Program data (migrations 080 and 081). Reads always name the
+// user: people in your programs are readable too, so an unfiltered query
+// would mix them in.
 import { supabase } from "../lib/supabaseClient";
 import { toLocalDateStr } from "../lib/time";
 import { displayName } from "../lib/social";
@@ -17,55 +18,62 @@ async function ok(query) {
   return data;
 }
 
-// Runs, shoes, zones and program for you (a year of runs) and your partner.
+// Your runs (a year), shoes and zones, plus every active program you're in
+// with everyone in it. In each program people[0] is you.
 export async function loadTraining(userId) {
   const today = toLocalDateStr(new Date());
-  const links = (await ok(supabase.rpc("get_program_partners"))) || [];
-  const partner = links.find((l) => l.status === "active") || null;
-  const ids = partner ? [userId, partner.user_id] : [userId];
+  const rows = (await ok(supabase.rpc("get_my_programs"))) || [];
+  const joined = rows.filter((r) => r.user_id === userId && r.status === "active").map((r) => r.program_id);
+  const active = rows.filter((r) => joined.includes(r.program_id) && r.status === "active");
+  const ids = [...new Set([userId, ...active.map((r) => r.user_id)])];
   const liftsFrom = new Date(`${addDays(mondayOf(today), -7 * 8)}T00:00:00`).toISOString();
-  const [programs, checks, runs, lifts, shoes, settings] = await Promise.all([
-    ok(supabase.from("programs").select("id, user_id, name, goal_date, created_at").eq("kind", "week").eq("status", "active").in("user_id", ids)),
+  const [weeks, checks, runs, lifts, shoes, settings] = await Promise.all([
+    joined.length ? ok(supabase.from("program_weeks").select("program_id, user_id, starts_on, sessions").in("program_id", joined)) : [],
     ok(supabase.from("program_checks").select("user_id, date, session_id").in("user_id", ids).gte("date", addDays(today, -35))),
     ok(supabase.from("runs").select("*").in("user_id", ids).gte("date", addDays(today, -365)).order("date").order("created_at")),
     ok(supabase.rpc("program_lift_summary", { p_from: liftsFrom })),
     ok(supabase.from("shoe_mileage").select("*").eq("user_id", userId).order("created_at")),
     ok(supabase.from("run_settings").select("user_id, hr_zones, easy_zone").in("user_id", ids)),
   ]);
-  const weeks = programs.length
-    ? await ok(supabase.from("program_weeks").select("program_id, starts_on, sessions").in("program_id", programs.map((p) => p.id)))
-    : [];
-  const person = (id, name) => {
-    const program = programs.find((p) => p.user_id === id) || null;
-    return {
-      id, name, program,
-      settings: settings.find((x) => x.user_id === id) || { hr_zones: [], easy_zone: 2 },
-      weeks: program ? weeks.filter((w) => w.program_id === program.id) : [],
-      checks: new Set(checks.filter((c) => c.user_id === id).map((c) => `${c.date}|${c.session_id}`)),
-      runs: runs.filter((r) => r.user_id === id),
-      lifts: (lifts || []).filter((l) => l.user_id === id)
-        .sort((a, b) => (a.completed_at < b.completed_at ? -1 : 1))
-        .map((l) => ({ ...l, date: toLocalDateStr(l.completed_at) })),
-    };
-  };
-  return {
-    today,
-    me: person(userId, "You"),
-    partner: partner ? person(partner.user_id, partner.first_name || displayName(partner)) : null,
-    links,
-    shoes: shoes || [],
-  };
+  const base = (id, name) => ({
+    id, name, program: null, weeks: [],
+    settings: settings.find((x) => x.user_id === id) || { hr_zones: [], easy_zone: 2 },
+    checks: new Set(checks.filter((c) => c.user_id === id).map((c) => `${c.date}|${c.session_id}`)),
+    runs: runs.filter((r) => r.user_id === id),
+    lifts: (lifts || []).filter((l) => l.user_id === id)
+      .sort((a, b) => (a.completed_at < b.completed_at ? -1 : 1))
+      .map((l) => ({ ...l, date: toLocalDateStr(l.completed_at) })),
+  });
+  const programs = joined.map((id) => {
+    const members = rows.filter((r) => r.program_id === id);
+    const { name, goal_date, owner_id } = members[0];
+    const people = members.filter((m) => m.status === "active")
+      .sort((a, b) => (b.user_id === userId) - (a.user_id === userId))
+      .map((m) => ({
+        ...base(m.user_id, m.user_id === userId ? "You" : m.first_name || displayName(m)),
+        program: { id, name, goal_date, created_at: m.joined_at || m.created_at },
+        weeks: weeks.filter((w) => w.program_id === id && w.user_id === m.user_id),
+      }));
+    return { id, name, goal_date, owner_id, isOwner: owner_id === userId, people, members };
+  });
+  const invites = rows.filter((r) => r.user_id === userId && r.status === "invited").map((r) => ({
+    program_id: r.program_id, name: r.name,
+    from: rows.find((x) => x.program_id === r.program_id && x.user_id === r.owner_id),
+  }));
+  return { today, me: base(userId, "You"), programs, invites, shoes: shoes || [] };
 }
 
+// Your own week in a program; the name and goal date belong to its owner.
 export async function saveWeek(userId, program, { name, goalDate, sessions }) {
   const fields = { name, goal_date: goalDate };
   let id = program?.id;
-  if (id) await ok(supabase.from("programs").update(fields).eq("id", id));
-  else id = (await ok(supabase.from("programs").insert({ ...fields, user_id: userId, kind: "week" }).select("id").single())).id;
+  if (!id) id = (await ok(supabase.from("programs").insert({ ...fields, user_id: userId, kind: "week" }).select("id").single())).id;
+  else if (program.isOwner) await ok(supabase.from("programs").update(fields).eq("id", id));
   await ok(supabase.from("program_weeks").upsert(
-    { program_id: id, starts_on: mondayOf(toLocalDateStr(new Date())), sessions, updated_at: new Date().toISOString() },
-    { onConflict: "program_id,starts_on" },
+    { program_id: id, user_id: userId, starts_on: mondayOf(toLocalDateStr(new Date())), sessions, updated_at: new Date().toISOString() },
+    { onConflict: "program_id,user_id,starts_on" },
   ));
+  return id;
 }
 export const endProgram = (id) => ok(supabase.from("programs").update({ status: "completed", ended_at: new Date().toISOString() }).eq("id", id));
 
@@ -84,9 +92,9 @@ export const saveZones = (userId, zones, easyZone) => ok(supabase.from("run_sett
   { user_id: userId, hr_zones: zones, easy_zone: easyZone, updated_at: new Date().toISOString() }, { onConflict: "user_id" }));
 export const retireShoe = (id) => ok(supabase.from("shoes").update({ retired_at: new Date().toISOString() }).eq("id", id));
 
-export const invitePartner = (id) => ok(supabase.rpc("invite_program_partner", { p_friend: id }));
-export const acceptPartner = (id) => ok(supabase.rpc("accept_program_partner", { p_from: id }));
-export const endPartner = (id) => ok(supabase.rpc("end_program_partner", { p_other: id }));
+export const inviteToProgram = (programId, friendId) => ok(supabase.rpc("invite_to_program", { p_program: programId, p_friend: friendId }));
+export const respondToInvite = (programId, accept) => ok(supabase.rpc("respond_program_invite", { p_program: programId, p_accept: accept }));
+export const removeFromProgram = (programId, userId) => ok(supabase.rpc("remove_from_program", { p_program: programId, p_user: userId }));
 
 // Muscle groups in a template, so the heads-ups know what it trains.
 export async function templateMuscles(templateId) {

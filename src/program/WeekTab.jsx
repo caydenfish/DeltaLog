@@ -7,13 +7,15 @@ import { T, TINT, StatusDot, outline, quiet, condensed } from "./ui";
 
 const rowText = { minWidth: 0, overflowWrap: "anywhere", lineHeight: 1.3 };
 
-export default function WeekTab({ data, tracks, busy, onOpen, onStartLift, onLogRun }) {
-  const { today, me, partner } = data;
+export default function WeekTab({ program, today, tracks, busy, onOpen, onStartLift, onLogRun }) {
+  const [me, ...others] = program.people;
   const thisMonday = mondayOf(today);
   const [monday, setMonday] = useState(thisMonday);
   const [both, setBoth] = useState(false);
   const mine = resolveWeek(me, monday, today);
-  const theirs = partner ? resolveWeek(partner, monday, today) : null;
+  const all = both ? program.people.map((p) => resolveWeek(p, monday, today)) : [mine];
+  // Two people share the width; more than that scroll sideways.
+  const cols = `44px repeat(${program.people.length}, minmax(${others.length > 1 ? "124px" : "0"}, 1fr))`;
   const oldest = addDays(thisMonday, -7 * (PROGRESS_WEEKS - 1));
   const isThisWeek = monday === thisMonday;
   const arrow = (on) => ({ width: 40, height: 44, border: "none", background: "none", color: on ? T.text : T.line, display: "flex", alignItems: "center", justifyContent: "center" });
@@ -28,9 +30,9 @@ export default function WeekTab({ data, tracks, busy, onOpen, onStartLift, onLog
 
   return (
     <>
-      {partner && (
+      {others.length > 0 && (
         <div style={{ flexShrink: 0, margin: "0 16px", display: "grid", gridTemplateColumns: "1fr 1fr", border: `1px solid ${T.line}`, borderRadius: BTN_RADIUS, overflow: "hidden" }}>
-          {[[false, "You"], [true, `You + ${partner.name}`]].map(([v, label]) => (
+          {[[false, "You"], [true, others.length === 1 ? `You + ${others[0].name}` : "Everyone"]].map(([v, label]) => (
             <button key={label} aria-pressed={both === v} onClick={() => setBoth(v)} style={{ height: 44, minWidth: 0, padding: "0 6px", border: "none", background: both === v ? TINT : T.surface, color: both === v ? T.text : T.soft, fontSize: 16, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...BTN_TEXT }}>{label}</button>
           ))}
         </div>
@@ -43,8 +45,8 @@ export default function WeekTab({ data, tracks, busy, onOpen, onStartLift, onLog
         {!both && <span style={{ paddingRight: 10, whiteSpace: "nowrap" }}><b style={{ color: T.text }}>{mine.done}/{mine.planned}</b> done{(mine.milesPlanned > 0 || mine.milesDone > 0) && <> · <b style={{ color: T.text }}>{miles(mine.milesDone)}{mine.milesPlanned > 0 && `/${miles(mine.milesPlanned)}`}</b> mi</>}</span>}
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 16px 12px" }}>
-        {!both ? (
+      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "0 16px 12px" }}>
+        {!both || !others.length ? (
           <>
             {mine.days.map((d) => d.date === today ? (
               <div key={d.date} style={{ margin: "8px 0", padding: 12, border: `1px solid ${T.accentDeep}`, borderRadius: 12, background: T.surface }}>
@@ -84,22 +86,22 @@ export default function WeekTab({ data, tracks, busy, onOpen, onStartLift, onLog
           </>
         ) : (
           <>
-            <div style={{ display: "grid", gridTemplateColumns: "44px 1fr 1fr", columnGap: 10, padding: "4px 0 8px", borderBottom: `1px solid ${T.line}` }}>
+            <div style={{ display: "grid", gridTemplateColumns: cols, columnGap: 10, padding: "4px 0 8px", borderBottom: `1px solid ${T.line}`, minWidth: "min-content" }}>
               <span />
-              {[[me, mine, T.accent], [partner, theirs, colorFor(partner.id)]].map(([p, w, color]) => (
+              {program.people.map((p, k) => (
                 <div key={p.id} style={{ minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 700 }}><span style={{ flexShrink: 0, width: 8, height: 8, borderRadius: 4, background: color }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span></div>
-                  <div style={{ fontSize: 12.5, color: T.soft }}>{p.program ? `${w.done}/${w.planned} done, ${miles(w.milesDone)} mi` : "No week set up yet"}</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 700 }}><span style={{ flexShrink: 0, width: 8, height: 8, borderRadius: 4, background: k ? colorFor(p.id) : T.accent }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span></div>
+                  <div style={{ fontSize: 12.5, color: T.soft }}>{all[k].done}/{all[k].planned} done, {miles(all[k].milesDone)} mi</div>
                 </div>
               ))}
             </div>
             {mine.days.map((d, i) => (
-              <div key={d.date} style={{ minHeight: 60, padding: "8px 0", boxSizing: "border-box", display: "grid", gridTemplateColumns: "44px 1fr 1fr", columnGap: 10, alignItems: "center", borderBottom: `1px solid ${T.surface2}`, background: d.date === today ? T.surface : "none" }}>
+              <div key={d.date} style={{ minHeight: 60, minWidth: "min-content", padding: "8px 0", boxSizing: "border-box", display: "grid", gridTemplateColumns: cols, columnGap: 10, alignItems: "center", borderBottom: `1px solid ${T.surface2}`, background: d.date === today ? T.surface : "none" }}>
                 <div style={{ fontFamily: condensed, fontSize: 16, fontWeight: 700, color: d.date === today ? T.accent : T.text }}>{d.day}</div>
-                {[d.items, theirs.days[i].items].map((items, k) => (
-                  <div key={k} style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
-                    {items.map((s) => <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13, color: s.done ? T.soft : T.text }}><StatusDot status={s.status} size={14} /><span style={rowText}>{s.label}</span></div>)}
-                    {items.length === 0 && (k === 0 || partner.program) && <span style={{ fontSize: 13, color: T.soft }}>Rest</span>}
+                {all.map((w, k) => (
+                  <div key={program.people[k].id} style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
+                    {w.days[i].items.map((s) => <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13, color: s.done ? T.soft : T.text }}><StatusDot status={s.status} size={14} /><span style={rowText}>{s.label}</span></div>)}
+                    {w.days[i].items.length === 0 && <span style={{ fontSize: 13, color: T.soft }}>Rest</span>}
                   </div>
                 ))}
               </div>

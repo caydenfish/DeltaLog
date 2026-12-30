@@ -20,14 +20,13 @@ async function saveFile(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
-export default function ProgressTab({ data, tracks, daysOut }) {
-  const { today, partner, shoes } = data;
+export default function ProgressTab({ program, today, shoes, tracks, daysOut }) {
   const [choosing, setChoosing] = useState(false);
   const [exportError, setExportError] = useState(null);
-  const people = useMemo(() => [data.me, data.partner].filter(Boolean).map((p, i) => ({
+  const people = useMemo(() => program.people.map((p, i) => ({
     ...p, color: i ? colorFor(p.id) : T.accent, stats: progressFor(p, today), flags: headsUp(p, today),
-  })), [data, today]);
-  const cols = `minmax(0, 1.5fr) repeat(${people.length}, minmax(0, 1fr))`;
+  })), [program, today]);
+  const cols = `minmax(${people.length > 2 ? "110px" : "0"}, 1.5fr) repeat(${people.length}, minmax(${people.length > 2 ? "76px" : "0"}, 1fr))`;
   const hasRuns = tracks.run && people.some((p) => p.runs.length > 0);
   const flags = people.flatMap((p) => p.flags.map((f) => ({ ...f, who: p })));
 
@@ -42,7 +41,7 @@ export default function ProgressTab({ data, tracks, daysOut }) {
   async function save(kind) {
     setExportError(null);
     try {
-      const out = buildExport([{ ...data.me, name: "Me" }, ...(partner ? [partner] : [])], today, shoes);
+      const out = buildExport(program.people.map((p, i) => (i ? p : { ...p, name: "Me" })), today, shoes);
       if (kind === "csv") await saveFile(`deltalog-week-${today}.csv`, "\uFEFF" + exportToCsv(out), "text/csv");
       else await saveFile(`deltalog-week-${today}.json`, JSON.stringify(out, null, 2), "application/json");
       setChoosing(false);
@@ -51,7 +50,7 @@ export default function ProgressTab({ data, tracks, daysOut }) {
 
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 16px 20px", display: "flex", flexDirection: "column", gap: 20 }}>
-      <section>
+      <section style={{ flexShrink: 0, overflowX: "auto" }}>
         <div style={{ minHeight: 32, display: "grid", gridTemplateColumns: cols, alignItems: "center", borderBottom: `1px solid ${T.line}`, fontSize: 14 }}>
           <span style={{ color: T.soft }}>{daysOut > 0 ? `${daysOut} days out` : ""}</span>
           {people.map((p) => <span key={p.id} style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 6, fontWeight: 700 }}><Dot color={p.color} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span></span>)}
@@ -88,7 +87,7 @@ export default function ProgressTab({ data, tracks, daysOut }) {
       <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {choosing ? (
           <>
-            <div style={{ fontSize: 13, lineHeight: 1.4, color: T.soft }}>The last 7 days{partner ? ` for you and ${partner.name}` : ""}: plan, runs, lifts and heads-ups.</div>
+            <div style={{ fontSize: 13, lineHeight: 1.4, color: T.soft }}>The last 7 days{people.length > 1 ? " for everyone in this program" : ""}: plan, runs, lifts and heads-ups.</div>
             <div style={{ display: "flex", gap: 8 }}><button onClick={() => save("csv")} style={{ ...outline, flex: 1 }}>CSV</button><button onClick={() => save("json")} style={{ ...outline, flex: 1 }}>JSON</button></div>
           </>
         ) : <button onClick={() => setChoosing(true)} style={{ ...outline, height: 48 }}>Export this week</button>}

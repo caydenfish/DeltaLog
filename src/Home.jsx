@@ -29,11 +29,13 @@ import HomeChartCard, { RangeSwitcher } from "./HomeChartCard";
 import WeeklyGoalsBodyMap from "./WeeklyGoalsBodyMap";
 import ProgramScreen from "./program/ProgramScreen";
 import { useTraining } from "./program/useTraining";
-import { addDays, dowOf, mondayOf, progressFor, resolveWeek } from "./program/plan";
-import { Overlay } from "./program/ui";
+import { addDays, mondayOf, progressFor, resolveWeek, todaysSessions } from "./program/plan";
+import { Header as PanelHeader, Overlay, quiet } from "./program/ui";
 import LogRun from "./run/LogRun";
 import RunTab from "./run/RunTab";
 import RunIntro from "./run/RunIntro";
+import HrZones from "./run/HrZones";
+import Shoes from "./run/Shoes";
 import MilesChart from "./run/MilesChart";
 import LiftTab from "./LiftTab";
 import HomeModulesEditor from "./HomeModulesEditor";
@@ -41,7 +43,7 @@ import AdminTaxonomyManager from "./AdminTaxonomyManager";
 import AdminBodyMapRegionEditor from "./AdminBodyMapRegionEditor";
 import MachineNamesManager from "./MachineNamesManager";
 import Logo from "./Logo";
-import { IconBell, IconPlus, IconArchive, IconPencil, IconX, IconCalendar, IconList, IconBarbell, IconUser, IconSliders, IconInfo, IconLock, IconAlertTriangle, IconUsers, IconShare, IconRefresh, IconHome, IconShoe, IconGear } from "./Icons";
+import { IconBell, IconPlus, IconArchive, IconPencil, IconX, IconCalendar, IconList, IconBarbell, IconUser, IconSliders, IconInfo, IconLock, IconAlertTriangle, IconUsers, IconShare, IconRefresh, IconHome, IconShoe, IconGear, IconHeart } from "./Icons";
 import { SettingsTile, TileGrid, SettingsSectionLabel, ScreenHeader, SettingsSearch } from "./SettingsUI";
 import Templates from "./Templates";
 import { fetchUnlinkedWorkouts } from "./lib/strava";
@@ -645,14 +647,14 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   const trainingData = training.data;
   const [runDraft, setRunDraft] = useState(null); // { date, session, run } while the run form is open
 
-  const todaysPlan = useMemo(() => {
-    if (!trainingData?.me.program) return null;
-    const day = resolveWeek(trainingData.me, mondayOf(trainingData.today), trainingData.today).days[dowOf(trainingData.today) - 1];
-    const planned = day.items.filter((x) => !x.extra);
-    if (planned.length === 0) return "Rest day";
-    const left = planned.filter((x) => !x.done);
-    return left.length ? left.map((x) => x.label).join(", ") : "All done today";
-  }, [trainingData]);
+  const [runPanel, setRunPanel] = useState(null); // null | "zones" | "shoes", opened from Run or Settings
+  const [showLiftPrefs, setShowLiftPrefs] = useState(false);
+
+  // Today across every program you're in.
+  const todays = useMemo(() => (trainingData?.programs.length ? todaysSessions(trainingData.programs, trainingData.today) : null), [trainingData]);
+  const todaysLeft = (todays || []).filter((x) => !x.done);
+  const todaysPlan = !todays ? null : todays.length === 0 ? "Rest day" : todaysLeft.map((x) => x.label).join(", ") || "All done today";
+  const todaysRun = todaysLeft.find((x) => x.kind === "run") || null;
 
   // Start on a planned lift: its template if it still exists, otherwise an
   // empty workout. A workout already running always wins.
@@ -1002,6 +1004,8 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   // the app as usual (lib/backNav.js).
   const homeBackLayers = [
     [runDraft, () => setRunDraft(null)],
+    [runPanel, () => setRunPanel(null)],
+    [showLiftPrefs, () => setShowLiftPrefs(false)],
     [muscleDetail, () => setMuscleDetail(null)],
     [historyView, () => setHistoryView(null)],
     [showAdminFeedback, () => setShowAdminFeedback(false)],
@@ -1078,9 +1082,6 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
     );
   }
 
-  const todaysRun = trainingData?.me.program
-    ? resolveWeek(trainingData.me, mondayOf(trainingData.today), trainingData.today).days[dowOf(trainingData.today) - 1].items.find((x) => x.kind === "run" && !x.done) || null
-    : null;
   const programRow = todaysPlan && (
     <button onClick={() => setTab("program")} style={{ width: "100%", minHeight: 44, padding: "8px 12px", display: "flex", alignItems: "center", gap: 8, border: `1px solid ${T.line}`, borderRadius: BTN_RADIUS, background: "none", color: T.text, fontFamily: "inherit", fontSize: 14, textAlign: "left" }}>
       <span style={{ flex: 1, minWidth: 0 }}><span style={{ color: T.dim }}>Program</span> <b style={{ fontWeight: 600 }}>{todaysPlan}</b></span>
@@ -1111,10 +1112,10 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
           <TabBody wide={isDesktop}>
             {!runningChosen && tracks.lift && trainingData?.me.runs.length === 0
               ? <RunIntro onKeep={markRunningChosen} onTurnOff={() => { toggleTrack("run"); setTab("home"); flashLobbyNote("Running is off. Turn it back on in Settings."); }} />
-              : <RunTab user={user} training={training} onLogRun={setRunDraft} />}
+              : <RunTab user={user} training={training} onLogRun={setRunDraft} onOpenZones={() => setRunPanel("zones")} />}
           </TabBody>
         )}
-        {tab === "program" && <TabBody wide={isDesktop}><ProgramScreen user={user} training={training} tracks={tracks} onStartLift={startPlannedLift} onLogRun={setRunDraft} /></TabBody>}
+        {tab === "program" && <TabBody wide={isDesktop}><ProgramScreen user={user} training={training} tracks={tracks} onStartLift={startPlannedLift} onLogRun={setRunDraft} onOpenFriends={() => setShowFriends(true)} /></TabBody>}
         {tab === "home" && (<>
         {/* Header — a fixed flex sibling above the scrolling content, same pattern as the Start Workout bar below, rather than sticky positioning inside the scroll container (which never reliably stuck: the content div's ancestors only had minHeight set, so the whole page scrolled at the window level instead of the div clipping/scrolling internally). */}
         <div style={{ padding: "14px 12px 10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: T.bg, flexShrink: 0 }}>
@@ -1605,10 +1606,10 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
               </>
               )}
 
-              {/* Workout Library */}
+              {/* Lift */}
               {tracks.lift && (settingsMatch("templates workouts reusable build manage") || settingsMatch("exercise library browse muscle scientific detailed generic nicknames equipment pattern custom exercises edit delete") || settingsMatch("machine names hammer strength life fitness gym equipment rename delete setup")) && (
               <>
-              <SettingsSectionLabel>Workout Library</SettingsSectionLabel>
+              <SettingsSectionLabel>Lift</SettingsSectionLabel>
               <TileGrid style={{ marginBottom: 20 }}>
                 {settingsMatch("templates workouts reusable build manage") && (
                 <SettingsTile
@@ -1635,6 +1636,18 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
                   subtitle="Rename or remove machines"
                 />
                 )}
+                {settingsQuery.trim() === "" && <SettingsTile icon={<IconSliders size={20} />} onClick={() => setShowLiftPrefs(true)} title="Lifting preferences" subtitle="Focus, rest timers, logging" />}
+              </TileGrid>
+              </>
+              )}
+
+              {/* Run */}
+              {tracks.run && trainingData && settingsMatch("run running shoes mileage heart rate zones hr bpm") && (
+              <>
+              <SettingsSectionLabel>Run</SettingsSectionLabel>
+              <TileGrid style={{ marginBottom: 20 }}>
+                <SettingsTile icon={<IconShoe size={20} />} onClick={() => setRunPanel("shoes")} title="Shoes" subtitle="Miles, brand and notes" />
+                <SettingsTile icon={<IconHeart size={20} />} onClick={() => setRunPanel("zones")} title="Heart rate zones" subtitle={trainingData.me.settings.hr_zones.length ? "Your zones and easy limit" : "Not set yet"} />
               </TileGrid>
               </>
               )}
@@ -1658,7 +1671,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
               {/* Profile & Preferences */}
               {settingsMatch("redo setup onboarding profile gender age date of birth weight height preferences units weight lb kg pounds kilograms time format 12h 24h clock muscle names generic detailed scientific training focus rep range hypertrophy strength endurance dots percentile deltalog default set entry manual plate calculator logging type big plates bumpers squats deadlifts rest timer seconds") && (
               <>
-              <SettingsSectionLabel>Profile & Preferences</SettingsSectionLabel>
+              <SettingsSectionLabel>General</SettingsSectionLabel>
               <div style={{ marginBottom: 20 }}>
                 {settingsQuery.trim() === "" ? (
                   <TileGrid>
@@ -1678,7 +1691,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
                       icon={<IconSliders size={20} />}
                       onClick={() => setShowPreferencesScreen(true)}
                       title="Preferences"
-                      subtitle="Units, timers, muscles"
+                      subtitle="Units, clock, theme"
                     />
                     <SettingsTile
                       wide
@@ -1836,11 +1849,24 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
           <div style={{ width: "100%", maxWidth: 400, minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
             <ScreenHeader title="Preferences" eyebrow="Settings" onBack={() => setShowPreferencesScreen(false)} />
             <div style={{ padding: 16, flex: 1 }}>
-              <Preferences user={user} value={preferencesValue} onChange={handlePreferencesChange} />
+              <Preferences user={user} value={preferencesValue} onChange={handlePreferencesChange} hideTraining />
             </div>
           </div>
         </div>
       )}
+      {runPanel && trainingData && (
+        <Overlay>
+          {runPanel === "zones" ? (
+            <HrZones user={user} settings={trainingData.me.settings} onCancel={() => setRunPanel(null)} onDone={() => { setRunPanel(null); training.reload(); }} />
+          ) : (
+            <>
+              <PanelHeader title="SHOES"><button onClick={() => setRunPanel(null)} style={quiet}>Done</button></PanelHeader>
+              <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 16 }}><Shoes user={user} shoes={trainingData.shoes} reload={training.reload} /></div>
+            </>
+          )}
+        </Overlay>
+      )}
+      {showLiftPrefs && <Preferences user={user} value={preferencesValue} onChange={handlePreferencesChange} initialScreen="training" onExit={() => setShowLiftPrefs(false)} />}
       {runDraft && trainingData && (
         <Overlay>
           <LogRun user={user} draft={runDraft} data={trainingData} onCancel={() => setRunDraft(null)} onDone={() => { setRunDraft(null); training.reload(); }} />
@@ -2247,15 +2273,17 @@ function buildMonthGrid(monthDate, byDate) {
   return cells;
 }
 
-// Upcoming days with something planned in your Program, for the next four
+// Upcoming days with something planned in any of your programs, for the next four
 // weeks. Returns a Set of "YYYY-MM-DD" strings.
 function plannedDates(data, actualByDate) {
   const dates = new Set();
-  if (!data?.me.program) return dates;
-  const { me, today } = data;
+  if (!data) return dates;
+  const { programs, today } = data;
   for (let w = 0; w < 5; w++) {
-    for (const d of resolveWeek(me, addDays(mondayOf(today), 7 * w), today).days) {
-      if (d.date >= today && d.items.length && !actualByDate[d.date]) dates.add(d.date);
+    for (const p of programs) {
+      for (const d of resolveWeek(p.people[0], addDays(mondayOf(today), 7 * w), today).days) {
+        if (d.date >= today && d.items.length && !actualByDate[d.date]) dates.add(d.date);
+      }
     }
   }
   return dates;

@@ -13,7 +13,7 @@ export function PrivacyBody({ T }) {
       <p style={{ color: T.text, fontWeight: 700, marginTop: 0 }}>DeltaLog Privacy Policy</p>
       <p style={{ color: T.dim, fontSize: 11, marginTop: -8 }}>Last updated {PRIVACY_LAST_UPDATED}</p>
 
-      <p><strong style={{ color: T.text }}>What we collect.</strong> Your email address (for login), and whatever you choose to enter into the app: gender, date of birth, body weight and height, workout history (exercises, sets, weights, reps), your program, runs (distance, time, heart rate, notes), heart rate zones and shoes, templates, notes, and any progress photos you optionally upload.</p>
+      <p><strong style={{ color: T.text }}>What we collect.</strong> Your email address (for login), and whatever you choose to enter into the app: gender, date of birth, body weight and height, workout history (exercises, sets, weights, reps), your program, runs (distance, time, heart rate, notes), heart rate zones and shoes (with any details you add), templates, notes, and any progress photos you optionally upload.</p>
 
       <p><strong style={{ color: T.text }}>Where it lives.</strong> Everything is stored with Supabase (database and file storage) and served through Vercel (hosting). Our source code lives on GitHub, but GitHub never has access to your personal data — only the app's code.</p>
 
@@ -21,7 +21,7 @@ export function PrivacyBody({ T }) {
 
       <p><strong style={{ color: T.text }}>Progress photos.</strong> These are private to your account. No one else, including other users, can see them.</p>
 
-      <p><strong style={{ color: T.text }}>Training partner.</strong> If you invite a friend to be your training partner, or accept their invite, you each see the other's program, runs (including heart rate, zones and notes) and finished lifts. Nothing is shared until the invite is accepted, and either of you can stop at any time.</p>
+      <p><strong style={{ color: T.text }}>People in your programs.</strong> If you add a friend to a program, or join theirs, everyone in it sees each other's week, runs (including heart rate, zones and notes) and finished lifts. Nothing is shared until the person accepts, and anyone can leave at any time.</p>
 
       <p><strong style={{ color: T.text }}>Sharing.</strong> We do not sell or share your data with third parties, advertisers, or data brokers. If that ever changes, this policy will be updated first.</p>
 

@@ -1,21 +1,17 @@
 import { useState } from "react";
 import { InlineLoading } from "../LoadingSpinner";
 import { IconChevronRight } from "../Icons";
-import { useBackLayer } from "../lib/backNav";
-import { DAYS, dayLabel, dowOf, easyLimit, formatPace, miles, mondayOf, progressFor, resolveWeek, runLabel, zoneOf } from "../program/plan";
-import { T, ErrorNote, Header, Overlay, hero, outline, section } from "../program/ui";
-import HrZones from "./HrZones";
+import { DAYS, dayLabel, dowOf, easyLimit, formatPace, miles, progressFor, runLabel, todaysSessions, zoneOf } from "../program/plan";
+import { T, ErrorNote, Header, hero, outline, section } from "../program/ui";
 import MilesChart from "./MilesChart";
 import Shoes from "./Shoes";
 
 const PAGE = 8;
 
 // Everything about running, whether or not it's part of a program.
-export default function RunTab({ user, training, onLogRun }) {
+export default function RunTab({ user, training, onLogRun, onOpenZones }) {
   const { data, error, reload } = training;
   const [shown, setShown] = useState(PAGE);
-  const [zonesOpen, setZonesOpen] = useState(false);
-  useBackLayer(zonesOpen ? 1 : 0, () => setZonesOpen(false), 20);
 
   if (!data) {
     return (
@@ -27,10 +23,10 @@ export default function RunTab({ user, training, onLogRun }) {
       </>
     );
   }
-  const { me, today, shoes } = data;
+  const { me, today, shoes, programs } = data;
   const zones = me.settings.hr_zones;
   const runs = [...me.runs].sort((a, b) => b.date.localeCompare(a.date) || (b.created_at || "").localeCompare(a.created_at || ""));
-  const planned = resolveWeek(me, mondayOf(today), today).days[dowOf(today) - 1].items.find((s) => s.kind === "run" && !s.done);
+  const planned = todaysSessions(programs, today).find((s) => s.kind === "run" && !s.done);
   const limit = easyLimit(me.settings);
 
   return (
@@ -71,13 +67,12 @@ export default function RunTab({ user, training, onLogRun }) {
         <Shoes user={user} shoes={shoes} reload={reload} />
         <section>
           <h2 style={section}>Heart rate zones</h2>
-          <button onClick={() => setZonesOpen(true)} style={{ width: "100%", minHeight: 52, marginTop: 6, padding: "8px 14px", display: "flex", alignItems: "center", gap: 10, border: `1px solid ${T.line}`, borderRadius: 12, background: T.surface, color: T.text, fontFamily: "inherit", fontSize: 14, textAlign: "left" }}>
-            <span style={{ flex: 1 }}>{zones.length ? `${zones.length} ${zones.length === 1 ? "zone" : "zones"}, easy up to ${limit} bpm` : "Add your zones"}</span>
+          <button onClick={() => onOpenZones()} style={{ width: "100%", minHeight: 52, marginTop: 6, padding: "8px 14px", display: "flex", alignItems: "center", gap: 10, border: `1px solid ${T.line}`, borderRadius: 12, background: T.surface, color: T.text, fontFamily: "inherit", fontSize: 14, textAlign: "left" }}>
+            <span style={{ flex: 1 }}>{zones.length ? `${zones.length} zones, easy up to ${limit} bpm` : "Add your zones"}</span>
             <IconChevronRight size={16} style={{ color: T.soft }} />
           </button>
         </section>
       </div>
-      {zonesOpen && <Overlay><HrZones user={user} settings={me.settings} onCancel={() => setZonesOpen(false)} onDone={() => { setZonesOpen(false); reload(); }} /></Overlay>}
     </>
   );
 }
