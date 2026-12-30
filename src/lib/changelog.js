@@ -9,6 +9,25 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.44.0": {
+    title: "A coach for your running",
+    items: [
+      "Build a whole running plan from a few questions: your race, where you are now, and which days you run and lift. Every week is written for you, and you can change any of it.",
+      "See why the plan looks the way it does. Each rule shows the study behind it, or says plainly when it's just coaching practice.",
+      "Runs are planned by heart rate zone now. When your zones change, the plan follows, and people sharing a plan each see their own numbers.",
+      "Set your zones with a 30-minute run test, in Settings under Heart rate zones. Runs you've already logged keep the zones you had then.",
+      "New heads-ups when a big jump is coming, when the plan has got ahead of you, and when your zones are due for a check.",
+      "Growing the miles now adds easy running and holds your hard runs steady.",
+    ],
+  },
+  "1.43.0": {
+    title: "Only the runs you do",
+    items: [
+      "Turn run types on or off in Settings, under Run. Ones you turn off aren't offered when you log, plan or set up shoes.",
+      "Shoes not in rotation now stay with the rest of their brand or run type, and don't come up when you log a run.",
+      "How you group your shoes now follows you to your other devices.",
+    ],
+  },
   "1.42.0": {
     title: "A simpler Run screen",
     items: [

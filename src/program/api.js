@@ -38,19 +38,21 @@ export async function loadTraining(userId) {
   const liftsFrom = new Date(`${addDays(mondayOf(today), -7 * 8)}T00:00:00`).toISOString();
   const others = ids.filter((id) => id !== userId);
   const byDate = (q) => q.order("date").order("created_at").order("id");
-  const [weeks, checks, mine, theirs, lifts, shoes, settings, races] = await Promise.all([
+  const [weeks, checks, mine, theirs, lifts, shoes, settings, races, zoneHistory] = await Promise.all([
     joined.length ? every(() => supabase.from("program_weeks").select("program_id, user_id, starts_on, sessions, updated_at").in("program_id", joined).order("program_id").order("user_id").order("starts_on")) : [],
     ok(supabase.from("program_checks").select("user_id, date, session_id").in("user_id", ids).gte("date", addDays(today, -35))),
     every(() => byDate(supabase.from("runs").select("*").eq("user_id", userId))),
     others.length ? every(() => byDate(supabase.from("runs").select("*").in("user_id", others).gte("date", addDays(today, -56)))) : [],
     ok(supabase.rpc("program_lift_summary", { p_from: liftsFrom })),
     ok(supabase.from("shoe_mileage").select("*").eq("user_id", userId).order("created_at")),
-    ok(supabase.from("run_settings").select("user_id, hr_zones, easy_zone").in("user_id", ids)),
+    ok(supabase.from("run_settings").select("*").in("user_id", ids)),
     ok(supabase.from("shoe_races").select("*").eq("user_id", userId)).catch(() => []), // before migration_086
+    ok(supabase.from("zone_history").select("user_id, starts_on, hr_zones, easy_zone").in("user_id", ids).order("starts_on")).catch(() => []), // before migration_087
   ]);
   const base = (id, name) => ({
     id, name, program: null, weeks: [],
     settings: settings.find((x) => x.user_id === id) || { hr_zones: [], easy_zone: 2 },
+    zoneHistory: (zoneHistory || []).filter((h) => h.user_id === id && h.hr_zones?.length),
     checks: new Set(checks.filter((c) => c.user_id === id).map((c) => `${c.date}|${c.session_id}`)),
     runs: id === userId ? mine : theirs.filter((r) => r.user_id === id),
     lifts: (lifts || []).filter((l) => l.user_id === id)
@@ -119,8 +121,12 @@ export async function saveShoe(userId, id, shoe, shoes) {
     if (other.id !== id && left.length < had.length) await ok(supabase.from("shoes").update({ default_for: left }).eq("id", other.id));
   }
 }
-export const saveZones = (userId, zones, easyZone) => ok(supabase.from("run_settings").upsert(
-  { user_id: userId, hr_zones: zones, easy_zone: easyZone, updated_at: new Date().toISOString() }, { onConflict: "user_id" }));
+// `test` is what a 30-minute test gave, {hr, miles}, or null when typed in.
+// The database keeps the old zones for the runs that happened under them.
+export const saveZones = (userId, zones, easyZone, test = null) => ok(supabase.from("run_settings").upsert({
+  user_id: userId, hr_zones: zones, easy_zone: easyZone, updated_at: new Date().toISOString(), zones_set_on: toLocalDateStr(new Date()),
+  threshold_hr: test?.hr ?? null, ...(test ? { test_miles: test.miles } : {}),
+}, { onConflict: "user_id" }));
 // Retired or sold: `date` is the local day, kept at noon so no time zone moves it.
 export const letGoOfShoe = (id, { as, date, reason }) => ok(supabase.from("shoes").update({ retired_as: as, retired_at: new Date(`${date}T12:00:00`).toISOString(), retired_reason: reason }).eq("id", id));
 export const unretireShoe = (id) => ok(supabase.from("shoes").update({ retired_at: null, retired_as: "retired", retired_reason: null }).eq("id", id));

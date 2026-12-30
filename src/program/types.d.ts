@@ -14,7 +14,10 @@ export interface PlannedSession {
   distance_mi?: number; // a run has this or minutes
   minutes?: number;
   minutes_max?: number; // "15 to 20 min"
-  hr_max?: number; // keep the average under this
+  zone?: number; // 1-based; shown in each person's own beats
+  hr_max?: number; // older plans: a fixed limit, used when there's no zone
+  test?: true; // a 30-minute zone test
+  race?: true; // race day
   optional?: true; // skipping it isn't a miss
   note?: string;
 }
@@ -29,7 +32,7 @@ export interface Run {
   source: string | null; source_id: string | null; import_id: string | null; // set on imported runs
 }
 /** Lowest first. The first starts at 0 and the last ends at 250, meaning no limit. easy_zone is 1-based */
-export interface RunSettings { user_id: string; hr_zones: { low: number; high: number }[]; easy_zone: number }
+export interface RunSettings { user_id: string; hr_zones: { low: number; high: number }[]; easy_zone: number; zones_set_on?: string | null; threshold_hr?: number | null; test_miles?: number | null }
 /** Added by hand; runs with a race_name count as races too */
 export interface ShoeRace { id: string; user_id: string; shoe_id: string; name: string; date: string; distance_mi: number | null; duration_sec: number }
 export interface Shoe { id: string; user_id: string; name: string | null; /* nickname */ brand: string | null; model: string | null; color: string | null; notes: string; starting_mi: number; retire_at_mi: number; retired_at: string | null; /* retired or sold */ default_for: RunType[]; in_rotation: boolean; retired_as: "retired" | "sold"; retired_reason: string | null; readonly total_mi: number }

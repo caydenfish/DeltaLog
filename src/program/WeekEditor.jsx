@@ -7,7 +7,7 @@ import { T, Header, hero, outline, quiet, section } from "./ui";
 
 // One week of a plan. `more` means there are later weeks an edit could
 // also apply to; `first` means this week is about to fill all of them.
-export default function WeekEditor({ title, week, goalDate, goalName, more, first, tracks, templates, shoes, onCancel, onDone }) {
+export default function WeekEditor({ title, week, goalDate, goalName, more, first, tracks, templates, shoes, settings, onCancel, onDone }) {
   const [sessions, setSessions] = useState(week.sessions);
   const [form, setForm] = useState(null); // { dow, session }
   const changed = JSON.stringify(sessions) !== JSON.stringify(week.sessions);
@@ -16,7 +16,7 @@ export default function WeekEditor({ title, week, goalDate, goalName, more, firs
   if (form) {
     return (
       <SessionForm
-        dow={form.dow} session={form.session} tracks={tracks} templates={templates} shoes={shoes}
+        dow={form.dow} session={form.session} settings={settings} tracks={tracks} templates={templates} shoes={shoes}
         onCancel={() => setForm(null)}
         onRemove={() => { setSessions((l) => l.filter((x) => x.id !== form.session.id)); setForm(null); }}
         onSave={(s) => { setSessions((l) => (form.session ? l.map((x) => (x.id === s.id ? s : x)) : [...l, s])); setForm(null); }}
@@ -37,7 +37,7 @@ export default function WeekEditor({ title, week, goalDate, goalName, more, firs
               <div><div style={section}>{day}</div>{!first && <div style={{ fontSize: 12, color: T.soft }}>{dayLabel(date, { day: "numeric" })}</div>}</div>
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
                 {date === goalDate && <span style={{ width: "100%", fontSize: 14, fontWeight: 700, color: T.accent }}>{goalName}</span>}
-                {items.map((s) => <button key={s.id} aria-label={`Change ${sessionLabel(s)}`} onClick={() => setForm({ dow: s.dow, session: s })} style={{ minHeight: 44, padding: "6px 12px", border: `1px solid ${T.control}`, borderRadius: BTN_RADIUS, background: T.surface2, color: T.text, fontFamily: "inherit", fontSize: 14, textAlign: "left", maxWidth: "100%", overflowWrap: "anywhere" }}>{sessionLabel(s)}{sessionDetail(s) && <span style={{ display: "block", fontSize: 12, color: T.soft }}>{sessionDetail(s)}</span>}</button>)}
+                {items.map((s) => <button key={s.id} aria-label={`Change ${sessionLabel(s)}`} onClick={() => setForm({ dow: s.dow, session: s })} style={{ minHeight: 44, padding: "6px 12px", border: `1px solid ${T.control}`, borderRadius: BTN_RADIUS, background: T.surface2, color: T.text, fontFamily: "inherit", fontSize: 14, textAlign: "left", maxWidth: "100%", overflowWrap: "anywhere" }}>{sessionLabel(s)}{sessionDetail(s, settings) && <span style={{ display: "block", fontSize: 12, color: T.soft }}>{sessionDetail(s, settings)}</span>}</button>)}
                 {items.length === 0 && date !== goalDate && <span style={{ fontSize: 14, color: T.soft }}>{over ? "After your date" : "Rest"}</span>}
               </div>
               {over ? <span /> : <button onClick={() => setForm({ dow: i + 1, session: null })} aria-label={`Add to ${day}`} style={{ width: 44, height: 44, padding: 0, border: "none", background: "none", color: T.accent, fontSize: 26, lineHeight: 1 }}>+</button>}

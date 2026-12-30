@@ -1,7 +1,7 @@
 import { supabase } from "./supabaseClient";
 
 const KEY = "deltalog_prefs";
-const DEFAULTS = { restSeconds: 90, warmupRestSeconds: 60, warmupRestEnabled: true, restTimerSoundEnabled: true, restTimerSound: "chime", restTimerVolume: 0.8, restTimerVibrationEnabled: true, restTimerVibration: "double", restTimerNotificationEnabled: false, units: "lb", muscleNameMode: "generic", scoreDisplay: "percentile", weightEntryMode: "manual", tutorialSeen: false, plate55Scope: "off", installPromptSeen: false, trainingIdeology: "Hypertrophy", setupWizardSeen: false, lastSeenVersion: null, lastWhatsNewDate: null, timeFormat: "12h", adminViewMode: "admin", homeRange: "30d", exportImagePrefs: null, homeModules: null, homeCards: null, homeCardSettings: null, weeklySetGoalsMode: "individual", targetCalcMethod: "rir_autoregulation", muscleBreakdownSetsFilter: "working", muscleBreakdownRoleFilter: "both", coverageBreakdownView: "chart", warmupPercentSchemes: {}, pickerLayout: "tiles", defaultWorkingSets: 3, trackLifting: true, trackRunning: true, runningChoiceMade: false, runImportOffered: false, shoesBy: "type" };
+const DEFAULTS = { restSeconds: 90, warmupRestSeconds: 60, warmupRestEnabled: true, restTimerSoundEnabled: true, restTimerSound: "chime", restTimerVolume: 0.8, restTimerVibrationEnabled: true, restTimerVibration: "double", restTimerNotificationEnabled: false, units: "lb", muscleNameMode: "generic", scoreDisplay: "percentile", weightEntryMode: "manual", tutorialSeen: false, plate55Scope: "off", installPromptSeen: false, trainingIdeology: "Hypertrophy", setupWizardSeen: false, lastSeenVersion: null, lastWhatsNewDate: null, timeFormat: "12h", adminViewMode: "admin", homeRange: "30d", exportImagePrefs: null, homeModules: null, homeCards: null, homeCardSettings: null, weeklySetGoalsMode: "individual", targetCalcMethod: "rir_autoregulation", muscleBreakdownSetsFilter: "working", muscleBreakdownRoleFilter: "both", coverageBreakdownView: "chart", warmupPercentSchemes: {}, pickerLayout: "tiles", defaultWorkingSets: 3, trackLifting: true, trackRunning: true, runningChoiceMade: false, runImportOffered: false, shoesBy: "type", runTypesOff: [] };
 
 // Backs up preferences to Supabase (migration_071's user_preferences,
 // one jsonb blob per user) so clearing browser data -- cookies, cache,
@@ -18,12 +18,28 @@ const DEFAULTS = { restSeconds: 90, warmupRestSeconds: 60, warmupRestEnabled: tr
 let syncUserId = null;
 let syncTimer = null;
 
+// These follow the person, not the device: at sign-in the account's value
+// replaces the local one. A change that hasn't reached the account yet
+// (offline, or closed within the debounce) is noted here and kept.
+const ACCOUNT_KEYS = ["shoesBy", "runTypesOff"];
+const UNSENT = "deltalog_prefs_unsent";
+function unsent() {
+  try { return JSON.parse(localStorage.getItem(UNSENT)) || []; } catch { return []; }
+}
+function setUnsent(keys) {
+  try { if (keys.length) localStorage.setItem(UNSENT, JSON.stringify(keys)); else localStorage.removeItem(UNSENT); } catch { /* storage off */ }
+}
+
 function pushPrefsSync() {
   if (!syncUserId) return;
   const uid = syncUserId;
+  const sending = getPrefs();
   supabase.from("user_preferences")
-    .upsert({ user_id: uid, prefs: getPrefs(), updated_at: new Date().toISOString() })
-    .then(() => {})
+    .upsert({ user_id: uid, prefs: sending, updated_at: new Date().toISOString() })
+    .then(({ error }) => {
+      // Anything changed again while this was on its way still counts as unsent.
+      if (!error) setUnsent(unsent().filter((k) => JSON.stringify(getPrefs()[k]) !== JSON.stringify(sending[k])));
+    })
     .catch(() => {});
 }
 
@@ -55,7 +71,10 @@ export async function initPrefsSync(userId) {
       localRaw = {};
     }
     const merged = { ...serverPrefs, ...localRaw };
+    const waiting = unsent();
+    for (const k of ACCOUNT_KEYS) if (k in serverPrefs && !waiting.includes(k)) merged[k] = serverPrefs[k];
     localStorage.setItem(KEY, JSON.stringify(merged));
+    if (waiting.length) schedulePrefsSync();
   } catch {
     // Offline, or the table/row doesn't exist yet for this user --
     // local prefs (whatever they are) still work exactly as before.
@@ -156,6 +175,7 @@ export function setPref(key, value) {
   } catch {
     // ignore write failures (e.g. private browsing storage limits)
   }
+  if (ACCOUNT_KEYS.includes(key) && !unsent().includes(key)) setUnsent([...unsent(), key]);
   schedulePrefsSync();
 }
 

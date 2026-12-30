@@ -6,7 +6,7 @@ import RunRow from "./RunRow";
 const PAGE = 60;
 
 // Every run, newest first, under month headings with that month's miles.
-export default function AllRuns({ runs, zones, onOpen, onClose }) {
+export default function AllRuns({ runs, me, onOpen, onClose }) {
   const [shown, setShown] = useState(PAGE);
   const totals = new Map();
   for (const r of runs) totals.set(r.date.slice(0, 7), (totals.get(r.date.slice(0, 7)) || 0) + Number(r.distance_mi));
@@ -24,7 +24,7 @@ export default function AllRuns({ runs, zones, onOpen, onClose }) {
                   <h2 style={section}>{dayLabel(`${month}-01`, { month: "long", year: "numeric" })}</h2><span style={{ fontSize: 13.5, color: T.soft }}>{exactMiles(totals.get(month))} mi</span>
                 </div>
               )}
-              <RunRow run={r} zones={zones} onOpen={onOpen} />
+              <RunRow run={r} me={me} onOpen={onOpen} />
             </div>
           );
         })}

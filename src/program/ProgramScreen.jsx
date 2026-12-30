@@ -94,7 +94,7 @@ export default function ProgramScreen({ user, training, openId, tracks, onStartL
       {!program ? (
         <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24, textAlign: "center" }}>
           <div style={{ fontFamily: condensed, fontSize: 22, fontWeight: 700 }}>Plan it once</div>
-          <div style={{ margin: "6px 0 20px", maxWidth: 280, fontSize: 14, lineHeight: 1.45, color: T.soft }}>Set a typical week and a race date, and every week up to it fills in. It ticks off as you log. Add a friend and you share the same plan.</div>
+          <div style={{ margin: "6px 0 20px", maxWidth: 280, fontSize: 14, lineHeight: 1.45, color: T.soft }}>Answer a few questions and get every week up to your race, or write your own. It ticks off as you log. Add a friend and you share the same plan.</div>
           <button onClick={() => setSheet("new")} style={{ ...hero, maxWidth: 280 }}>Set up my program</button>
         </div>
       ) : (

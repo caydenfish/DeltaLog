@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { BTN_RADIUS, BTN_TEXT } from "../lib/buttons";
 import { KeypadForm, NumField } from "../run/Keypad";
+import { offeredRunTypes } from "../run/runTypes";
 import { templateMuscles } from "./api";
-import { DAYS, RUN_TYPES, defaultShoe, focusOf, shoeName } from "./plan";
+import { DAYS, RUN_TYPES, defaultShoe, focusOf, heartTarget, shoeName } from "./plan";
 import { T, TINT, Header, Choices, input, hero, outline, quiet, display } from "./ui";
 
 const KINDS = [["lift", "Lift"], ["run", "Run"], ["other", "Other"]];
@@ -13,17 +14,22 @@ const big = { height: 56, fontFamily: display, fontSize: 24, fontWeight: 700 };
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 // Adds one session to a day, or changes one: `session` is null when adding.
-export default function SessionForm({ dow, session, tracks, templates, shoes, onSave, onRemove, onCancel }) {
+export default function SessionForm({ dow, session, tracks, templates, shoes, settings, onSave, onRemove, onCancel }) {
   const kinds = KINDS.filter(([k]) => tracks[k] !== false || session?.kind === k);
   const [kind, setKind] = useState(session?.kind || kinds[0][0]);
   const [day, setDay] = useState(dow);
-  const [type, setType] = useState(session?.run_type || "easy");
+  const [type, setType] = useState(() => session?.run_type || offeredRunTypes()[0].key);
   const [distance, setDistance] = useState(session?.distance_mi ? String(session.distance_mi) : "");
   const [picked, setPicked] = useState(session && session.kind !== "run" ? { name: session.name, template_id: session.template_id, focus: session.focus } : null);
   const [byTime, setByTime] = useState(!!session?.minutes);
   const [minutes, setMinutes] = useState(session?.minutes ? String(session.minutes) : "");
   const [minutesMax, setMinutesMax] = useState(session?.minutes_max ? String(session.minutes_max) : "");
-  const [hrMax, setHrMax] = useState(session?.hr_max ? String(session.hr_max) : "");
+  // undefined: go by the run type. 0: any heart rate.
+  const [picks, setPicks] = useState(session?.kind === "run" ? session.zone || 0 : undefined);
+  const [oldLimit, setOldLimit] = useState(session?.zone ? null : session?.hr_max || null); // a fixed bpm from before zones
+  const zoneCount = settings?.hr_zones?.length > 1 ? settings.hr_zones.length : 5;
+  const zone = picks ?? Math.min(zoneCount, { easy: settings?.easy_zone || 2, recovery: settings?.easy_zone || 2, long: settings?.easy_zone || 2, tempo: 4, interval: 5 }[type] || 0);
+  const aim = heartTarget({ zone, hr_max: oldLimit }, settings);
   const [optional, setOptional] = useState(!!session?.optional);
   const [note, setNote] = useState(session?.note || "");
   const [custom, setCustom] = useState("");
@@ -42,8 +48,8 @@ export default function SessionForm({ dow, session, tracks, templates, shoes, on
     const done = (fields) => onSave(JSON.parse(JSON.stringify({ id: session?.id || newId(), dow: day, kind, ...fields, ...extras })));
     if (kind !== "run") return picked ? done(picked.focus ? picked : { ...picked, focus: focusOf(picked.name, (await muscles.current) || []) }) : setError(custom.trim() ? "Tap Use to pick that name." : "Pick one first.");
     const run = { name: RUN_TYPES.find((t) => t.key === type).label, run_type: type };
-    if (hrMax && (hrMax < 80 || hrMax > 220)) return setError("The heart rate limit should be between 80 and 220.");
-    if (hrMax) run.hr_max = Number(hrMax);
+    if (zone) run.zone = zone; else if (oldLimit) run.hr_max = oldLimit;
+    if (session?.race || (session?.test && type === "tempo")) Object.assign(run, session.race ? { race: true, name: session.name } : { test: true, name: session.name });
     if (byTime) {
       const lo = Number(minutes), hi = Number(minutesMax);
       if (!(lo > 0 && lo <= 600)) return setError("Add how many minutes.");
@@ -78,7 +84,7 @@ export default function SessionForm({ dow, session, tracks, templates, shoes, on
         {session && <Row label="Day"><Choices label="Day" options={DAY_CHOICES} value={day} onChange={setDay} /></Row>}
         {kind === "run" ? (
           <>
-            <Row label="Type"><Choices label="Run type" options={RUN_TYPES} value={type} onChange={setType} /></Row>
+            <Row label="Type"><Choices label="Run type" options={offeredRunTypes([session?.run_type])} value={type} onChange={setType} /></Row>
             <Row label="Plan it by"><Choices label="Plan it by" options={[{ key: false, label: "Distance" }, { key: true, label: "Time" }]} value={byTime} onChange={(v) => { setByTime(v); setError(null); }} /></Row>
             <div style={{ display: "flex", gap: 12 }}>
               {byTime ? (
@@ -86,8 +92,11 @@ export default function SessionForm({ dow, session, tracks, templates, shoes, on
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}><NumField label="Minutes planned" value={minutes} onChange={setMinutes} max={3} placeholder="0" style={{ ...big, width: 76 }} /><span style={{ fontSize: 14, color: T.soft }}>to</span><NumField label="Up to minutes" value={minutesMax} onChange={setMinutesMax} max={3} style={{ ...big, width: 76 }} /></div>
                 </Row>
               ) : <Row label="Distance (mi)"><NumField label="Distance in miles" value={distance} onChange={setDistance} decimals max={6} placeholder="0" style={{ ...big, width: 130 }} /></Row>}
-              <Row label="Keep under (bpm)"><NumField label="Heart rate limit" value={hrMax} onChange={setHrMax} max={3} auto style={{ ...big, width: 96 }} /></Row>
             </div>
+            <Row label="Heart rate zone">
+              <Choices label="Heart rate zone" options={[{ key: 0, label: "Any" }, ...Array.from({ length: zoneCount }, (_, i) => ({ key: i + 1, label: `Zone ${i + 1}` }))]} value={zone || (oldLimit ? null : 0)} onChange={(z) => { setPicks(z); setOldLimit(null); }} />
+              {aim && <div style={{ marginTop: 6, fontSize: 13, lineHeight: 1.4, color: T.soft }}>{aim.text}{oldLimit && !zone ? ". Pick a zone and it keeps up when your zones change." : settings?.hr_zones?.length ? ", from your zones today" : ". Set your zones in Settings to see beats."}</div>}
+            </Row>
             {shoe && <div style={{ fontSize: 13.5, color: T.soft }}>Suggests your {shoeName(shoe)}</div>}
           </>
         ) : kind === "lift" ? (

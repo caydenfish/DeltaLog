@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { deleteRun, saveRun } from "../program/api";
-import { RUN_TYPES, SURFACES, dayLabel, defaultShoe, exactMiles, formatPace, runLabel, runVsLift, sessionDetail, sessionLabel, shoeFullName, suggestShoe, zoneOf } from "../program/plan";
+import { SURFACES, dayLabel, defaultShoe, exactMiles, formatPace, heartTarget, runLabel, runVsLift, sessionDetail, sessionLabel, settingsOn, shoeFullName, suggestShoe, zoneOf } from "../program/plan";
 import { KeypadForm, NumField } from "./Keypad";
+import { offeredRunTypes } from "./runTypes";
 import TimeFields, { toFields, toSeconds } from "./TimeFields";
 import { T, Header, Field, Choices, ErrorNote, input, hero, outline, quiet, display } from "../program/ui";
 
@@ -13,9 +14,10 @@ const big = { height: 56, fontFamily: display, fontSize: 24, fontWeight: 700 };
 // from the times, never asked.
 export default function LogRun({ user, draft, data, onCancel, onDone }) {
   const { session, run } = draft;
-  const shoes = data.shoes.filter((s) => !s.retired_at || s.id === run?.shoe_id);
+  // Pairs in rotation, plus whatever a saved run was already logged with.
+  const shoes = data.shoes.filter((s) => (!s.retired_at && s.in_rotation !== false) || s.id === run?.shoe_id);
   const [date, setDate] = useState(run?.date || draft.date);
-  const [type, setType] = useState(run?.run_type || session?.run_type || "easy");
+  const [type, setType] = useState(() => run?.run_type || session?.run_type || offeredRunTypes()[0].key);
   const [distance, setDistance] = useState(String(run?.distance_mi ?? session?.distance_mi ?? ""));
   const [time, setTime] = useState(() => toFields(run?.duration_sec));
   const [race, setRace] = useState(run?.race_name || "");
@@ -43,7 +45,9 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
   const startValue = start ?? (date === data.today && total > 0 && guess.toDateString() === openedAt.toDateString() ? clock(guess) : "");
   const startedAt = startValue && date ? new Date(`${date}T${startValue}:00`).toISOString() : null;
   const vsLift = runVsLift({ date, started_at: startedAt, duration_sec: total }, data.me.lifts);
-  const zone = zoneOf(Number(hr), data.me.settings.hr_zones);
+  const zones = settingsOn(data.me, date); // the zones you had that day
+  const zone = zoneOf(Number(hr), zones.hr_zones);
+  const aim = session && heartTarget(session, zones);
 
   async function save() {
     if (!date || date > data.today) return setError("Pick today or an earlier day.");
@@ -79,10 +83,10 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
         )}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, fontSize: 14, color: T.label }}>
-          <span>{session ? <>Planned: <b style={{ color: T.text }}>{sessionLabel({ ...session, run: null })}</b>{sessionDetail(session) && <span style={{ display: "block", fontSize: 13, color: T.soft }}>{sessionDetail(session)}</span>}</> : dayLabel(date, { weekday: "long", month: "short", day: "numeric" })}</span>
+          <span>{session ? <>Planned: <b style={{ color: T.text }}>{sessionLabel({ ...session, run: null })}</b>{sessionDetail(session, zones) && <span style={{ display: "block", fontSize: 13, color: T.soft }}>{sessionDetail(session, zones)}</span>}</> : dayLabel(date, { weekday: "long", month: "short", day: "numeric" })}</span>
           <input type="date" aria-label="Date" value={date} max={data.today} onChange={(e) => setDate(e.target.value)} style={{ ...input, width: 148, flexShrink: 0, padding: "0 8px" }} />
         </div>
-        <Choices label="Run type" options={RUN_TYPES} value={type} onChange={setType} />
+        <Choices label="Run type" options={offeredRunTypes([run?.run_type, session?.run_type])} value={type} onChange={setType} />
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.7fr)", gap: 10 }}>
           <Labeled text="Distance (mi)"><NumField label="Distance in miles" value={distance} onChange={setDistance} decimals max={6} placeholder="0" style={big} /></Labeled>
           <Labeled text="Time (h : min : sec)">
@@ -94,15 +98,15 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
           <span aria-live="polite" style={{ fontFamily: display, fontSize: 20, fontWeight: 700, color: T.accent }}>{formatPace(pace)}{pace > 0 && " /mi"}</span>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
-          <Labeled text={zone ? `Avg heart rate (zone ${zone})` : "Avg heart rate"}><NumField label="Average heart rate" value={hr} onChange={setHr} max={3} auto />{session?.hr_max && Number(hr) > session.hr_max && <div style={{ marginTop: 4, fontSize: 12.5, color: T.amber }}>Over the {session.hr_max} you planned</div>}</Labeled>
+          <Labeled text={zone ? `Avg heart rate (zone ${zone})` : "Avg heart rate"}><NumField label="Average heart rate" value={hr} onChange={setHr} max={3} auto />{aim?.limit && Number(hr) > aim.limit && <div style={{ marginTop: 4, fontSize: 12.5, color: T.amber }}>Over the {aim.limit} you planned</div>}</Labeled>
           <Field label="Started at (optional)"><input type="time" value={startValue} onChange={(e) => setStart(e.target.value)} style={{ ...input, minWidth: 0, WebkitAppearance: "none", appearance: "none" }} /></Field>
         </div>
         {vsLift && <div style={{ marginTop: -4, fontSize: 13.5, lineHeight: 1.35, color: T.label }}>{vsLift.text}</div>}
         <Labeled text="Surface"><Choices label="Surface" options={SURFACES} value={surface} onChange={setSurface} /></Labeled>
-        <Field label={shoes.length ? "Shoes" : "Shoes (add a pair on the Run screen)"}>
+        <Field label={shoes.length ? "Shoes" : data.shoes.some((s) => !s.retired_at) ? "Shoes (none in rotation)" : "Shoes (add a pair on the Run screen)"}>
           <select value={shoe} onChange={(e) => setPickedShoe(e.target.value)} disabled={!shoes.length} style={input}>
             <option value="">None</option>
-            {[...shoes].sort((a, b) => (a.in_rotation === false) - (b.in_rotation === false)).map((s) => <option key={s.id} value={s.id}>{shoeFullName(s)}, {exactMiles(s.total_mi)} mi</option>)}
+            {shoes.map((s) => <option key={s.id} value={s.id}>{shoeFullName(s)}, {exactMiles(s.total_mi)} mi</option>)}
           </select>
           {isDefault && <span style={{ display: "block", marginTop: 4 }}>Your default for {runLabel(type).toLowerCase()} runs</span>}
         </Field>

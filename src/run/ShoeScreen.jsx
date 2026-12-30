@@ -3,9 +3,10 @@ import { useBackLayer } from "../lib/backNav";
 import { toLocalDateStr } from "../lib/time";
 import { BTN_RADIUS } from "../lib/buttons";
 import { deleteShoeRace, letGoOfShoe, saveShoe, saveShoeRace, unretireShoe } from "../program/api";
-import { RUN_TYPES, dayLabel, exactMiles, miles, runLabel, shoeName } from "../program/plan";
+import { dayLabel, exactMiles, miles, runLabel, shoeName } from "../program/plan";
 import { T, TINT, Choices, ErrorNote, Field, Header, Overlay, display, hero, input, outline, quiet, section } from "../program/ui";
 import { KeypadForm, NumField } from "./Keypad";
+import { offeredRunTypes } from "./runTypes";
 import TimeFields, { clockText, toFields, toSeconds } from "./TimeFields";
 
 const Small = ({ children }) => <div style={{ marginBottom: 4, fontSize: 12.5, color: T.soft }}>{children}</div>;
@@ -103,7 +104,7 @@ function Details({ shoe, shoes, races, busy, error, onClose, onRace, onGone, onB
         <div>
           <Small>Default for</Small>
           <div role="group" aria-label="Default for" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
-            {RUN_TYPES.map((t) => { const on = form.types.includes(t.key); return <button key={t.key} type="button" aria-pressed={on} onClick={() => setForm((f) => ({ ...f, types: on ? f.types.filter((x) => x !== t.key) : [...f.types, t.key] }))} style={pill(on)}>{t.label}</button>; })}
+            {offeredRunTypes(shoe?.default_for).map((t) => { const on = form.types.includes(t.key); return <button key={t.key} type="button" aria-pressed={on} onClick={() => setForm((f) => ({ ...f, types: on ? f.types.filter((x) => x !== t.key) : [...f.types, t.key] }))} style={pill(on)}>{t.label}</button>; })}
           </div>
           {taken.length > 0 && <div style={{ marginTop: 4, fontSize: 12.5, color: T.soft }}>{taken.join(", ")}</div>}
         </div>
@@ -111,7 +112,7 @@ function Details({ shoe, shoes, races, busy, error, onClose, onRace, onGone, onB
           <div>
             <Small>Rotation</Small>
             <Choices label="Rotation" options={[{ key: true, label: "In rotation" }, { key: false, label: "Not right now" }]} value={form.rotation} onChange={(v) => setForm((f) => ({ ...f, rotation: v }))} />
-            {!form.rotation && <div style={{ marginTop: 4, fontSize: 12.5, color: T.soft }}>Won't be suggested. You can still pick it for a run.</div>}
+            {!form.rotation && <div style={{ marginTop: 4, fontSize: 12.5, color: T.soft }}>Won't come up when you log a run.</div>}
           </div>
         )}
         <div>

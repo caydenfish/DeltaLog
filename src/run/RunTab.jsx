@@ -23,7 +23,6 @@ export default function RunTab({ user, training, onLogRun, onAllRuns }) {
     );
   }
   const { me, today, shoes, programs } = data;
-  const zones = me.settings.hr_zones;
   const runs = newestFirst(me.runs);
   const planned = todaysSessions(programs, today).find((s) => s.kind === "run" && !s.done);
   const plannedShoe = planned && defaultShoe(shoes, planned.run_type);
@@ -46,7 +45,7 @@ export default function RunTab({ user, training, onLogRun, onAllRuns }) {
         <section>
           <h2 style={section}>Recent runs</h2>
           {runs.length === 0 && <div style={{ marginTop: 4, fontSize: 13.5, lineHeight: 1.45, color: T.soft }}>None yet. Log any run here. If it's in your program, it ticks off there too.</div>}
-          {runs.slice(0, RECENT).map((r) => <RunRow key={r.id} run={r} zones={zones} onOpen={(run) => onLogRun({ date: run.date, session: null, run })} />)}
+          {runs.slice(0, RECENT).map((r) => <RunRow key={r.id} run={r} me={me} onOpen={(run) => onLogRun({ date: run.date, session: null, run })} />)}
           {runs.length > RECENT && <button onClick={onAllRuns} style={{ ...quiet, height: 40, padding: 0, fontSize: 14 }}>All {runs.length.toLocaleString()} runs</button>}
         </section>
         <Shoes user={user} data={data} reload={reload} />

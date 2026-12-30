@@ -40,10 +40,30 @@ export function formatPace(secPerMi) {
 export function sessionLabel(s) {
   if (s.kind !== "run") return s.name;
   const amount = s.distance_mi ? ` ${miles(s.distance_mi)} mi` : s.minutes ? ` ${s.minutes}${s.minutes_max > s.minutes ? ` to ${s.minutes_max}` : ""} min` : "";
-  return `${runLabel(s.run_type)}${amount}`;
+  return `${s.race ? "Race" : s.test ? "Zone test" : runLabel(s.run_type)}${amount}`;
+}
+// What a zone should feel like, for anyone without a heart rate monitor.
+const FEEL = { 1: "very easy", 2: "you can talk in full sentences", 3: "you can talk, but don't want to", 4: "a few words at a time", 5: "too hard to talk" };
+// The heart rate to aim for in a planned run, in this person's own zones
+// today. Plans store the zone, never the beats, so new zones update every
+// run and people sharing a plan each see their own numbers. `limit` is the
+// average that would be too high. Older plans may still have a fixed bpm.
+export function heartTarget(s, settings) {
+  if (!s.zone) return s.hr_max ? { text: `Under ${s.hr_max} bpm`, limit: s.hr_max, name: `${s.hr_max} bpm` } : null;
+  const zones = settings?.hr_zones || [];
+  if (zones.length < 2) return { text: `Zone ${s.zone}: ${FEEL[s.zone] || FEEL[5]}`, limit: null };
+  const n = Math.min(s.zone, zones.length), z = zones[n - 1], top = n === zones.length;
+  const beats = top ? `over ${z.low - 1} bpm` : n === 1 || n <= (settings.easy_zone || 2) ? `under ${z.high + 1} bpm` : `${z.low} to ${z.high} bpm`;
+  return { text: `Zone ${n}, ${beats}`, limit: top ? null : z.high, name: `Zone ${n} (${z.high} bpm)` };
+}
+// The zones someone had on a day, so new ones don't rewrite old runs. Runs
+// from before the first zones use those.
+export function settingsOn(person, day) {
+  const past = person.zoneHistory || [];
+  return past.filter((h) => h.starts_on <= day).pop() || past[0] || person.settings;
 }
 // The small print under a planned session.
-export const sessionDetail = (s) => [s.optional && "Optional", s.hr_max && `Under ${s.hr_max} bpm`, s.note].filter(Boolean).join(". ");
+export const sessionDetail = (s, settings) => [s.optional && "Optional", heartTarget(s, settings)?.text, s.note].filter(Boolean).join(". ");
 const mustDo = (list) => list.filter((s) => !s.optional);
 export const plannedMiles = (list) => mustDo(list).filter((s) => s.kind === "run").reduce((n, s) => n + (Number(s.distance_mi) || 0), 0);
 
@@ -102,7 +122,7 @@ export function resolveWeek(person, monday, today) {
   const inWeek = (x) => x.date >= monday && x.date <= weekEnd;
   const left = { run: person.runs.filter(inWeek), lift: person.lifts.filter(inWeek) };
   const planned = plan.map((s) => ({ ...s, date: addDays(monday, s.dow - 1), label: sessionLabel(s) }));
-  const matches = (s, x) => (s.kind === "run" ? x.run_type === s.run_type : sameKindOfLift(s, x));
+  const matches = (s, x) => (s.kind === "run" ? (s.race && !!x.race_name) || x.run_type === s.run_type : sameKindOfLift(s, x));
   const open = () => planned.filter((s) => (s.kind === "run" || s.kind === "lift") && !s[s.kind]);
   const link = (s, x) => { s[s.kind] = x; left[s.kind] = left[s.kind].filter((y) => y !== x); };
 
@@ -130,7 +150,7 @@ export function resolveWeek(person, monday, today) {
     // skipping something optional. Doing it still counts.
     s.counts = s.done || (s.date >= since && !s.optional);
     s.status = s.done ? "done" : s.date >= today || s.date < since ? "open" : s.optional ? "skipped" : "missed";
-    s.detail = s.done ? "" : sessionDetail(s);
+    s.detail = s.done ? "" : sessionDetail(s, person.settings);
     if (s.run) s.label = sessionLabel({ kind: "run", ...s.run });
     if (s.madeUpOn) s.label += `, done ${DAYS[dowOf(s.madeUpOn) - 1]}`;
   }
@@ -192,7 +212,9 @@ const TAPER = { 0: [], 1: [0.5], 2: [0.6, 0.45], 3: [0.75, 0.6, 0.45] };
 // Grows the running over the whole plan. The long run climbs from the first
 // week's distance to `peak`, and with `most` the week's other miles climb
 // too, so the biggest week adds up to it. Both rise by a fixed percentage a
-// step, which keeps the biggest jump as small as it can be.
+// step, which keeps the biggest jump as small as it can be. Tempo and
+// interval runs hold steady and the easy ones take the extra miles, so the
+// week doesn't get harder as it gets longer (unless there are no easy ones).
 // Every `ease`th week drops all runs by a quarter, and the last `taper`
 // weeks cut them by about half (Bosquet et al. 2007: two weeks, 41 to 60%
 // less volume, same intensity). Runs planned by time only change in those
@@ -204,10 +226,14 @@ export function buildUp(weeks, { peak, most = 0, ease, taper }) {
   if (!long || climb < 2 || !(peak > 0)) return null;
   const restNow = plannedMiles(base) - long.distance_mi;
   if (most > 0 && !(restNow > 0 && most > peak)) return null;
+  const isHard = (s) => HARD_RUNS.includes(s.run_type);
+  const hardMiles = plannedMiles(base.filter(isHard));
+  const hold = restNow - hardMiles > 0 && most - peak - hardMiles > restNow - hardMiles;
+  const fixed = hold ? hardMiles : 0;
   const isEase = (i) => ease > 0 && i > 0 && (i + 1) % ease === 0 && i < climb - 1;
   const steps = Array.from({ length: climb }, (_, i) => i).filter((i) => !isEase(i)).length - 1;
   const growth = (peak / long.distance_mi) ** (1 / steps);
-  const restGrowth = most > 0 ? ((most - peak) / restNow) ** (1 / steps) : 1;
+  const restGrowth = most > 0 ? ((most - peak - fixed) / (restNow - fixed)) ** (1 / steps) : 1;
   let step = -1;
   const out = weeks.map((w, i) => {
     const last = taper > 0 && i === weeks.length - 1;
@@ -228,7 +254,8 @@ export function buildUp(weeks, { peak, most = 0, ease, taper }) {
         if (!s.distance_mi) return s;
         if (s.id === long.id) return { ...s, distance_mi: i === 0 ? long.distance_mi : i === climb - 1 ? peak : tenth(target) };
         const mi = from.distance_mi ?? s.distance_mi;
-        return { ...s, distance_mi: i === 0 || (scale === 1 && grown === 1) ? mi : tenth(mi * grown * scale) };
+        const g = hold && isHard(s) ? 1 : grown;
+        return { ...s, distance_mi: i === 0 || (scale === 1 && g === 1) ? mi : tenth(mi * g * scale) };
       }),
     };
   });
@@ -241,7 +268,7 @@ export function buildUp(weeks, { peak, most = 0, ease, taper }) {
 // longer than any in the past 30 days. `recent` is your longest logged run
 // in that time, for the first weeks.
 export function longRunJumps(weeks, goalDate, recent = 0) {
-  const longest = weeks.map((w) => Math.max(0, ...mustDo(sessionsUntil(w, goalDate)).filter((s) => s.kind === "run").map((s) => Number(s.distance_mi) || 0)));
+  const longest = weeks.map((w) => Math.max(0, ...mustDo(sessionsUntil(w, goalDate)).filter((s) => s.kind === "run" && !s.race).map((s) => Number(s.distance_mi) || 0)));
   return longest.map((mi, i) => {
     const before = Math.max(i < 4 ? recent : 0, ...longest.slice(Math.max(0, i - 4), i));
     return before > 0 && mi / before > 1.105 ? Math.round((mi / before - 1) * 100) : 0;
@@ -321,6 +348,44 @@ export function onlyTracked(person, tracks) {
   };
 }
 
+// Where the plan and what's been logged have drifted apart.
+export const RETEST_DAYS = 56;
+function planVsReality(person, today) {
+  const out = [], monday = mondayOf(today);
+  const longest = Math.max(0, ...person.runs.filter((r) => r.date > addDays(today, -30) && r.date <= today).map((r) => Number(r.distance_mi)));
+  const next = resolveWeek(person, monday, today).days.flatMap((d) => d.items)
+    .find((s) => s.kind === "run" && !s.extra && !s.done && !s.optional && !s.race && s.date >= today && longest > 0 && s.distance_mi > longest * 1.105);
+  if (next) {
+    out.push({
+      rule: "long_run_ahead",
+      title: "a big jump is coming up",
+      detail: `${DAYS[next.dow - 1]} is ${miles(next.distance_mi)} mi. The longest in the last 30 days is ${miles(longest)}, so stop near ${miles(Math.floor(longest * 11) / 10)}.`,
+      basis: "Going over 10% past your longest recent run came with more injuries in 5,205 runners (Frandsen, 2025).",
+    });
+  }
+  const last = [-14, -7].map((n) => resolveWeek(person, addDays(monday, n), today));
+  const began = person.program && mondayOf(toLocalDateStr(person.program.created_at));
+  const planned = last.reduce((n, w) => n + w.milesPlanned, 0), ran = last.reduce((n, w) => n + w.milesDone, 0);
+  if (person.program?.goal_date > today && began < addDays(monday, -14) && planned >= 8 && ran < planned * 0.6) {
+    out.push({
+      rule: "behind_plan",
+      title: "the plan has got ahead",
+      detail: `${miles(ran)} of ${miles(planned)} planned miles in the last two weeks. Rebuild it from here under Edit so the next jump isn't too big.`,
+      basis: "Our judgment, from the same research on sudden jumps.",
+    });
+  }
+  const age = person.settings?.zones_set_on ? daysBetween(person.settings.zones_set_on, today) : 0;
+  if (age > RETEST_DAYS && person.settings.hr_zones?.length) {
+    out.push({
+      rule: "zones_old",
+      title: `zones are ${Math.floor(age / 7)} weeks old`,
+      detail: "Worth another 30-minute test, under Settings, Heart rate zones.",
+      basis: "Coaching practice. Zones move slowly, so this is a check-in.",
+    });
+  }
+  return out;
+}
+
 // ── Heads up ────────────────────────────────────────────────────────────
 // `basis` says how well supported each one is; the screen shows it.
 export function headsUp(person, today) {
@@ -361,18 +426,19 @@ export function headsUp(person, today) {
     }
   }
   const since = addDays(today, -6);
-  const limit = easyLimit(person.settings);
   const linked = [...new Set([mondayOf(since), mondayOf(today)])].flatMap((m) => resolveWeek(person, m, today).days).flatMap((d) => d.items).filter((s) => s.run && !s.extra);
   for (const r of person.runs.filter((x) => x.date >= since && x.date <= today)) {
     const planned = linked.find((s) => s.run === r);
-    if (planned?.hr_max && r.avg_hr > planned.hr_max) {
+    const zones = settingsOn(person, r.date), limit = easyLimit(zones);
+    const aim = planned && heartTarget(planned, zones);
+    if (aim?.limit && r.avg_hr > aim.limit) {
       out.push({
         rule: "over_planned_heart_rate",
         title: `${runLabel(r.run_type).toLowerCase()} run went over its limit`,
-        detail: `${DAYS[dowOf(r.date) - 1]} averaged ${r.avg_hr} bpm. The plan says under ${planned.hr_max}.`,
-        basis: "The limit set for that session in your program.",
+        detail: `${DAYS[dowOf(r.date) - 1]} averaged ${r.avg_hr} bpm. The plan says ${planned.zone ? `${aim.name} at most` : `under ${aim.name}`}.`,
+        basis: planned.zone ? "That session's zone, in the zones they had that day." : "The limit set for that session in your program.",
       });
-    } else if (!planned?.hr_max && GENTLE_RUNS.includes(r.run_type) && r.surface !== "treadmill" && limit && r.avg_hr > limit) {
+    } else if (!aim?.limit && GENTLE_RUNS.includes(r.run_type) && r.surface !== "treadmill" && limit && r.avg_hr > limit) {
       out.push({
         rule: "easy_run_too_hard",
         title: `${runLabel(r.run_type).toLowerCase()} run wasn't easy`,
@@ -389,6 +455,7 @@ export function headsUp(person, today) {
       });
     }
   }
+  out.push(...planVsReality(person, today));
   return out;
 }
 

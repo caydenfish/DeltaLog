@@ -1,13 +1,15 @@
 import { useState } from "react";
+import { dayLabel } from "../program/plan";
+import ZoneTest from "./ZoneTest";
 import { saveZones } from "../program/api";
 import { KeypadForm, NumField } from "./Keypad";
-import { T, Choices, ErrorNote, Header, hero, quiet, display } from "../program/ui";
+import { T, Choices, ErrorNote, Header, hero, outline, quiet, display } from "../program/ui";
 
 const EMPTY = { low: "", high: "" };
 const MAX = 7;
 const TOP = 250; // stored top of the last zone, which has no upper limit
 
-// Zones are typed in, never estimated from age. The first zone is "under"
+// Zones come from a 30-minute test or are typed in, never from age. The first zone is "under"
 // a number and the last is "over" one, so only the middle ones need both.
 // Stored in whole beats: under 136 is up to 135, over 165 is from 166.
 export default function HrZones({ user, settings, onCancel, onDone }) {
@@ -18,6 +20,7 @@ export default function HrZones({ user, settings, onCancel, onDone }) {
   const [easy, setEasy] = useState(settings.easy_zone || 2);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [testing, setTesting] = useState(false);
   const last = zones.length - 1;
   const set = (i, k, v) => { setError(null); setZones((z) => z.map((x, j) => (j === i ? { ...x, [k]: v } : x))); };
 
@@ -38,6 +41,8 @@ export default function HrZones({ user, settings, onCancel, onDone }) {
     try { await saveZones(user.id, list, Math.min(easy, Math.max(1, list.length - 1))); onDone(); } catch (e) { setError(e.message); setSaving(false); }
   }
 
+  if (testing) return <ZoneTest user={user} settings={settings} onCancel={() => setTesting(false)} onDone={onDone} />;
+
   const num = (i, k, label) => <NumField label={`Zone ${i + 1} ${label}`} value={zones[i][k]} onChange={(v) => set(i, k, v)} max={3} auto style={{ height: 48, textAlign: "center", fontFamily: display, fontSize: 19, fontWeight: 600 }} />;
   const sign = (t) => <span style={{ textAlign: "right", paddingRight: 6, fontFamily: display, fontSize: 22, color: T.soft }}>{t}</span>;
   return (
@@ -52,7 +57,8 @@ export default function HrZones({ user, settings, onCancel, onDone }) {
           </div>
         )}
       >
-        <div style={{ marginBottom: 14, fontSize: 14, lineHeight: 1.45, color: T.soft }}>Copy them from your watch or a lab test, in beats per minute.</div>
+        <button onClick={() => setTesting(true)} style={{ ...outline, width: "100%" }}>{settings.threshold_hr ? "Test again" : "Set them with a 30-minute test"}</button>
+        <div style={{ margin: "8px 0 14px", fontSize: 13.5, lineHeight: 1.45, color: T.soft }}>{saved.length > 1 && settings.zones_set_on ? `Set ${dayLabel(settings.zones_set_on)}${settings.threshold_hr ? ` from a test, threshold ${settings.threshold_hr} bpm` : ""}. ` : ""}Or type them from your watch or a lab test. Plans follow your newest zones, and past runs keep the ones they had.</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {zones.map((_, i) => (
             <div key={i} style={{ display: "grid", gridTemplateColumns: "64px minmax(0, 1fr) 20px minmax(0, 1fr)", alignItems: "center", gap: 8 }}>

@@ -29,15 +29,17 @@ import HomeChartCard, { RangeSwitcher } from "./HomeChartCard";
 import WeeklyGoalsBodyMap from "./WeeklyGoalsBodyMap";
 import ProgramScreen from "./program/ProgramScreen";
 import { useTraining } from "./program/useTraining";
-import { addDays, dayLabel, daysBetween, defaultShoe, easyLimit, exactMiles, mondayOf, resolveWeek, shoeName, todaysSessions } from "./program/plan";
+import { RETEST_DAYS, addDays, dayLabel, daysBetween, defaultShoe, easyLimit, exactMiles, mondayOf, resolveWeek, shoeName, todaysSessions } from "./program/plan";
 import { Header as PanelHeader, Overlay, quiet } from "./program/ui";
 import LogRun from "./run/LogRun";
 import RunTab, { newestFirst } from "./run/RunTab";
 import RunIntro from "./run/RunIntro";
 import HrZones from "./run/HrZones";
 import Shoes from "./run/Shoes";
-import ImportRuns from "./run/ImportRuns";
+import ImportRuns from "./run/ImportScreen";
 import AllRuns from "./run/AllRuns";
+import RunTypes from "./run/RunTypeSettings";
+import { hiddenRunTypes, offeredRunTypes } from "./run/runTypes";
 import DaySheet from "./DaySheet";
 import ProgramCard from "./program/ProgramCard";
 import { dayStreak, weekStreak as countWeeks } from "./lib/streaks";
@@ -633,7 +635,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   const trainingData = training.data;
   const [runDraft, setRunDraft] = useState(null); // { date, session, run } while the run form is open
 
-  const [runPanel, setRunPanel] = useState(null); // null | "zones" | "shoes" | "import" | "runs", opened from Run or Settings
+  const [runPanel, setRunPanel] = useState(null); // null | "zones" | "shoes" | "import" | "runs" | "types", opened from Run or Settings
   const [showLiftPrefs, setShowLiftPrefs] = useState(false);
 
   // Today across every program you're in.
@@ -1666,12 +1668,13 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
               )}
 
               {/* Run */}
-              {tracks.run && trainingData && settingsMatch("run running shoes mileage heart rate zones hr bpm import strava garmin coros fit gpx") && (
+              {tracks.run && trainingData && settingsMatch("run running shoes mileage heart rate zones hr bpm run types easy recovery long tempo interval strides import strava garmin coros fit gpx") && (
               <>
               <SettingsSectionLabel>Run</SettingsSectionLabel>
               <TileGrid style={{ marginBottom: 20 }}>
                 <SettingsTile icon={<IconShoe size={20} />} onClick={() => setRunPanel("shoes")} title="Shoes" subtitle="Miles, races and notes" />
-                <SettingsTile icon={<IconHeart size={20} />} onClick={() => setRunPanel("zones")} title="Heart rate zones" subtitle={trainingData.me.settings.hr_zones.length ? `${trainingData.me.settings.hr_zones.length} zones, easy up to ${easyLimit(trainingData.me.settings)} bpm` : "Not set yet"} />
+                <SettingsTile icon={<IconHeart size={20} />} onClick={() => setRunPanel("zones")} title="Heart rate zones" subtitle={trainingData.me.settings.hr_zones.length ? (trainingData.me.settings.zones_set_on && daysBetween(trainingData.me.settings.zones_set_on, trainingData.today) > RETEST_DAYS ? "Due for a new test" : `${trainingData.me.settings.hr_zones.length} zones, easy up to ${easyLimit(trainingData.me.settings)} bpm`) : "Not set yet"} />
+                <SettingsTile icon={<IconList size={20} />} onClick={() => setRunPanel("types")} title="Run types" subtitle={hiddenRunTypes().length ? offeredRunTypes().map((t) => t.label).join(", ") : "All on"} />
                 <SettingsTile icon={<IconDownload size={20} />} onClick={() => setRunPanel("import")} title="Import runs" subtitle="From Strava, Garmin or COROS" />
               </TileGrid>
               </>
@@ -1883,8 +1886,10 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
         <Overlay>
           {runPanel === "zones" ? (
             <HrZones user={user} settings={trainingData.me.settings} onCancel={() => setRunPanel(null)} onDone={() => { setRunPanel(null); training.reload(); }} />
+          ) : runPanel === "types" ? (
+            <RunTypes onClose={() => setRunPanel(null)} />
           ) : runPanel === "runs" ? (
-            <AllRuns runs={newestFirst(trainingData.me.runs)} zones={trainingData.me.settings.hr_zones} onOpen={openRun} onClose={() => setRunPanel(null)} />
+            <AllRuns runs={newestFirst(trainingData.me.runs)} me={trainingData.me} onOpen={openRun} onClose={() => setRunPanel(null)} />
           ) : runPanel === "import" ? (
             <ImportRuns user={user} logged={trainingData.me.runs} onClose={() => setRunPanel(null)} onChanged={training.reload} />
           ) : (

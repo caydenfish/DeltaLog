@@ -57,14 +57,14 @@ export default function BuildUp({ weeks, onCancel, onApply }) {
             </div>
           </>
         )}
-        <div style={{ fontSize: 13, lineHeight: 1.5, color: T.soft }}>Runs planned by time only change in easier weeks and the taper. Easier weeks cut every run by a quarter. A taper cuts miles by about half and keeps the same run types, which is what works best in studies (Bosquet, 2007). The last week leaves out the long run. Lifts stay as they are, and you can change any week after.</div>
+        <div style={{ fontSize: 13, lineHeight: 1.5, color: T.soft }}>Tempo and interval runs hold steady while easy runs take the extra miles. Runs planned by time only change in easier weeks and the taper. Easier weeks cut every run by a quarter. A taper cuts miles by about half and keeps the same run types, which is what works best in studies (Bosquet, 2007). The last week leaves out the long run. Lifts stay as they are, and you can change any week after.</div>
       </KeypadForm>
     </>
   );
 }
 
 // Each week's miles, with the long run as the solid part.
-function Curve({ weeks }) {
+export function Curve({ weeks }) {
   const total = weeks.map((w) => plannedMiles(w.sessions));
   const long = weeks.map((w) => w.sessions.find((s) => s.run_type === "long")?.distance_mi || 0);
   const top = Math.max(1, ...total);

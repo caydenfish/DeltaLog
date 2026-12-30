@@ -182,11 +182,15 @@ const SECTIONS = [
       },
       {
         term: "Planning to a Date",
-        body: "Give a program a race or goal date, set a typical week, and it fills every week up to that date. Tap any week to change it, then choose just that week or that week and later ones. Build up the miles grows the long run, and the rest of the week if you want, a little each step, with easier weeks and a taper. A run can be planned by distance or time, with a heart rate to stay under. Sessions marked optional never count as missed.",
+        body: "Give a program a race or goal date, set a typical week, and it fills every week up to that date. Tap any week to change it, then choose just that week or that week and later ones. Just grow the miles raises the long run, and the easy runs if you want, a little each step, with easier weeks and a taper. A run can be planned by distance or time, in a heart rate zone. Sessions marked optional never count as missed.",
+      },
+      {
+        term: "Building A Running Plan",
+        body: "Under Program, Build it for me asks for your race, your current miles, your longest recent run and your week, then writes every week to race day. The long run never goes over 10% past your longest in the last 4 weeks. Most running stays easy, hard runs start small, every 4th week is lighter, miles taper before the race, and hard runs stay clear of leg day where your week allows. Tap any reason on the plan to see its source and how strong the evidence is. If you miss time, open Edit and use Rebuild the runs to start again from where you are. It's general guidance, not medical advice.",
       },
       {
         term: "Default Shoes",
-        body: "In Shoes, choose which types of run a pair is the default for. That pair is suggested when the run is planned and picked when you log it. You can always choose another. With no default, you get the pair you last wore for that type of run. A pair that's not in rotation is never suggested. Races you add to a pair by hand are a record only and don't add miles; a run you log with a race name counts as both.",
+        body: "In Shoes, choose which types of run a pair is the default for. That pair is suggested when the run is planned and picked when you log it. You can always choose another. With no default, you get the pair you last wore for that type of run. A pair that's not in rotation doesn't come up when you log a run. Races you add to a pair by hand are a record only and don't add miles; a run you log with a race name counts as both.",
       },
       {
         term: "Importing Runs",
@@ -194,7 +198,7 @@ const SECTIONS = [
       },
       {
         term: "Heart Rate Zones",
-        body: "You type these in yourself, in Settings under Run, from your watch or a lab test. We don't guess them from your age, because those formulas can be well off for any one person. They label your runs and set the limit for the easy run heads-up.",
+        body: "Set them in Settings under Run, with a 30-minute run test or by typing them from your watch or a lab test. We don't guess them from your age, because those formulas can be well off for any one person. Plans store the zone, not the beats, so new zones update every planned run, and people sharing a plan each see their own. Runs you've logged keep the zones you had that day. The test is typically within about 8 beats of a lab for one person, so if you can't talk comfortably in Zone 2, lower it.",
       },
       {
         term: "Easy Run Fitness",

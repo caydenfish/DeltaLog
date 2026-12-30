@@ -5,6 +5,26 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.44.0",
+    date: "2026-12-30",
+    items: [
+      "migration_087: run_settings.zones_set_on, threshold_hr, test_miles; zone_history (one row per user and start day) filled by the keep_zone_history trigger, read-only to the app, shared with people in the same program. plan.js settingsOn(person, day) picks the zones for a run.",
+      "Sessions store zone (1-based) instead of hr_max. heartTarget() turns it into beats from the viewer's own run_settings, or a feel cue without zones. Old hr_max sessions still work; EditProgram offers to convert them.",
+      "program/writePlan.js makePlan(): long run capped at 10% over the longest of the prior 4 weeks (Frandsen 2025), hard minutes ramp from 60% of a 70/20/10 mix, or 80/5/15 past 5 years of running (Qin 2025), 4-min intervals (Helgerud 2007), easier week every 4th, taper of 1 to 3 weeks (Bosquet 2007), hard runs placed away from legs. Same cap applies to every run, not just the long one. 33,600 input combinations checked against those limits.",
+      "program/sources.js holds every source and grade; Science.jsx shows them. ZoneTest.jsx sets zones from the average of the last 20 minutes of a 30-minute run: easy limit 89% of threshold (Nuuttila 2025).",
+      "buildUp() holds tempo and interval distance and grows the easy runs, unless there are none. Heads-ups: long_run_ahead, behind_plan, zones_old (56 days).",
+    ],
+  },
+  {
+    version: "1.43.0",
+    date: "2026-12-30",
+    items: [
+      "Pref runTypesOff (synced like the rest). run/runTypes.js offeredRunTypes(keep) feeds LogRun, SessionForm and ShoeScreen; types already on what's being edited stay in the list. No database change.",
+      "Shoes.jsx: resting pairs sit in the same sections, last; brands group regardless of case or stray spaces. LogRun lists only pairs in rotation, plus the one a saved run already has.",
+      "prefs.js: ACCOUNT_KEYS (shoesBy, runTypesOff) take the account's value at sign-in. Before, setPref wrote every default locally, so a second device never picked them up. Changes not yet sent are listed in localStorage deltalog_prefs_unsent and win until they are.",
+    ],
+  },
+  {
     version: "1.42.0",
     date: "2026-12-30",
     items: [
