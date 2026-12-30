@@ -71,6 +71,7 @@ import {
   saveWorkoutAsTemplate,
   fetchTemplates,
   fetchTemplateExercises,
+  ownsTemplate,
   setWorkoutExerciseRepScheme,
   uploadProgressPhoto,
 } from "./lib/queries";
@@ -1779,8 +1780,11 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   async function loadTemplate(template) {
     setLoadingTemplateId(template.id);
     try {
-      const rows = await fetchTemplateExercises(template.id);
-      const items = await loadExerciseRows(rows, true);
+      // A training partner's template: their exercises and sets, not their
+      // notes or machine settings.
+      const [rows, mine] = await Promise.all([fetchTemplateExercises(template.id), ownsTemplate(user.id, template.id)]);
+      const items = await loadExerciseRows(rows, mine);
+      if (items.length < rows.length) note(`${rows.length - items.length} exercise${rows.length - items.length === 1 ? "" : "s"} left out: not in your library.`);
       setWorkout(items);
       setAllSets(items.map(() => []));
       setExIdx(0);
@@ -3300,7 +3304,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
               <div key={t.id} style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 12, padding: 14, marginBottom: 10, display: "flex", alignItems: "center", gap: 10 }}>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontFamily: "'Saira Condensed', sans-serif", fontSize: 18, fontWeight: 700, color: T.text }}>{t.name}</div>
-                  <div style={{ fontSize: 12, color: T.dim, marginTop: 2 }}>{t.exerciseCount} exercise{t.exerciseCount === 1 ? "" : "s"}</div>
+                  <div style={{ fontSize: 12, color: T.dim, marginTop: 2 }}>{t.groupName ? `${t.groupName} · ` : ""}{t.exerciseCount} exercise{t.exerciseCount === 1 ? "" : "s"}</div>
                 </div>
                 <button onClick={() => loadTemplate(t)} disabled={loadingTemplateId === t.id} style={{ padding: "10px 16px", border: "none", background: T.accent, color: T.bg, fontSize: 15, fontWeight: 700, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>
                   {loadingTemplateId === t.id ? "Loading…" : "Use"}

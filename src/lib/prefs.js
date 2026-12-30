@@ -1,7 +1,7 @@
 import { supabase } from "./supabaseClient";
 
 const KEY = "deltalog_prefs";
-const DEFAULTS = { restSeconds: 90, warmupRestSeconds: 60, warmupRestEnabled: true, restTimerSoundEnabled: true, restTimerSound: "chime", restTimerVolume: 0.8, restTimerVibrationEnabled: true, restTimerVibration: "double", restTimerNotificationEnabled: false, units: "lb", muscleNameMode: "generic", scoreDisplay: "percentile", weightEntryMode: "manual", tutorialSeen: false, plate55Scope: "off", installPromptSeen: false, trainingIdeology: "Hypertrophy", setupWizardSeen: false, lastSeenVersion: null, lastWhatsNewDate: null, timeFormat: "12h", adminViewMode: "admin", homeRange: "30d", exportImagePrefs: null, homeModules: null, homeCards: null, homeCardSettings: null, weeklySetGoalsMode: "individual", targetCalcMethod: "rir_autoregulation", muscleBreakdownSetsFilter: "working", muscleBreakdownRoleFilter: "both", coverageBreakdownView: "chart", warmupPercentSchemes: {}, pickerLayout: "tiles", defaultWorkingSets: 3, trackLifting: true, trackRunning: true, runningChoiceMade: false };
+const DEFAULTS = { restSeconds: 90, warmupRestSeconds: 60, warmupRestEnabled: true, restTimerSoundEnabled: true, restTimerSound: "chime", restTimerVolume: 0.8, restTimerVibrationEnabled: true, restTimerVibration: "double", restTimerNotificationEnabled: false, units: "lb", muscleNameMode: "generic", scoreDisplay: "percentile", weightEntryMode: "manual", tutorialSeen: false, plate55Scope: "off", installPromptSeen: false, trainingIdeology: "Hypertrophy", setupWizardSeen: false, lastSeenVersion: null, lastWhatsNewDate: null, timeFormat: "12h", adminViewMode: "admin", homeRange: "30d", exportImagePrefs: null, homeModules: null, homeCards: null, homeCardSettings: null, weeklySetGoalsMode: "individual", targetCalcMethod: "rir_autoregulation", muscleBreakdownSetsFilter: "working", muscleBreakdownRoleFilter: "both", coverageBreakdownView: "chart", warmupPercentSchemes: {}, pickerLayout: "tiles", defaultWorkingSets: 3, trackLifting: true, trackRunning: true, runningChoiceMade: false, runImportOffered: false };
 
 // Backs up preferences to Supabase (migration_071's user_preferences,
 // one jsonb blob per user) so clearing browser data -- cookies, cache,
@@ -196,7 +196,8 @@ export function setHomeModules(modules) {
 // with its own settings, so nothing that could be shown before is lost:
 //   today        = Last workout + Training load (+ streak)
 //   trends       = Volume / Bodyweight / Workout time, as one switchable
-//                  chart or as separate cards
+//                  chart or as separate cards; Mileage is always its own
+//                  card and only shows with running on
 //   weeklyVolume = Muscle breakdown + Weekly Set Goals, merged
 //   calendar     = unchanged
 // Someone who customized the old modules keeps their choices: a card's
@@ -204,9 +205,10 @@ export function setHomeModules(modules) {
 // old modules were on, and each old module's on/off becomes the matching
 // setting inside the card.
 // ---------------------------------------------------------------------------
-export const DEFAULT_HOME_CARD_IDS = ["today", "trends", "weeklyVolume", "calendar"];
+export const DEFAULT_HOME_CARD_IDS = ["program", "today", "trends", "weeklyVolume", "calendar"];
 
 export const HOME_CARD_LABELS = {
+  program: "Program",
   today: "Today",
   trends: "Trends",
   weeklyVolume: "Weekly volume",
@@ -214,13 +216,15 @@ export const HOME_CARD_LABELS = {
 };
 
 export const DEFAULT_HOME_CARD_SETTINGS = {
+  program: { people: true },
   today: { lastWorkout: true, trainingLoad: true, streak: true, loadOpen: false },
-  trends: { volume: true, weight: true, workoutTime: true, layout: "switch" },
+  trends: { volume: true, mileage: true, weight: true, workoutTime: true, layout: "switch" },
   weeklyVolume: { showMap: true, rows: 4, window: "7d" },
   calendar: { streak: true, history: true },
 };
 
 const CARD_SOURCES = {
+  program: [],
   today: ["insight", "trainingLoad"],
   trends: ["volume", "weight", "workoutTime"],
   weeklyVolume: ["muscleBreakdown", "weeklyGoalsMap"],
@@ -236,7 +240,7 @@ function migrateFromModules() {
   const cards = DEFAULT_HOME_CARD_IDS.map((id) => {
     const src = CARD_SOURCES[id];
     const positions = src.map((s) => (s in pos ? pos[s] : 99));
-    return { id, enabled: src.some((s) => on[s] !== false), at: Math.min(...positions) };
+    return { id, enabled: !src.length || src.some((s) => on[s] !== false), at: positions.length ? Math.min(...positions) : -1 };
   }).sort((a, b) => a.at - b.at).map(({ id, enabled }) => ({ id, enabled }));
   const settings = JSON.parse(JSON.stringify(DEFAULT_HOME_CARD_SETTINGS));
   if (on.insight === false) settings.today.lastWorkout = false;
@@ -261,7 +265,8 @@ export function getHomeCards() {
   }
   const known = new Set(DEFAULT_HOME_CARD_IDS);
   const cards = saved.filter((c) => c && known.has(c.id));
-  for (const id of DEFAULT_HOME_CARD_IDS) if (!cards.some((c) => c.id === id)) cards.push({ id, enabled: true });
+  // Program is new in v1.39.0 and starts on top; anything else goes last.
+  for (const id of DEFAULT_HOME_CARD_IDS) if (!cards.some((c) => c.id === id)) cards[id === "program" ? "unshift" : "push"]({ id, enabled: true });
   return cards;
 }
 

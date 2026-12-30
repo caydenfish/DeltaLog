@@ -7,7 +7,7 @@ import { T, TINT, input } from "../program/ui";
 // straight through: full two-digit fields move on by themselves, Next
 // goes to the following field, and the phone's own keyboard never opens.
 const Ctx = createContext(null);
-const clean = (v, decimals) => (decimals ? v.replace(",", ".").replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1") : v.replace(/\D/g, ""));
+const clean = (v, decimals) => (decimals ? v.replace(",", ".").replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").replace(/(\.\d\d).+/, "$1") : v.replace(/\D/g, ""));
 
 // Wraps a scrolling form. `footer` shows whenever the pad is closed.
 export function KeypadForm({ children, footer = null, style, onChange }) {

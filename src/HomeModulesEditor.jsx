@@ -20,10 +20,11 @@ const T = themed({
 });
 
 // What each card's row says it contains, from its current settings.
-function describe(id, s) {
+function describe(id, s, tracks) {
+  if (id === "program") return s.people ? "Today's sessions, this week, everyone in it" : "Today's sessions, this week";
   if (id === "today") return [s.lastWorkout && "Recovery", s.trainingLoad && "training load", s.streak && "streak"].filter(Boolean).join(", ") || "Nothing selected";
   if (id === "trends") {
-    const charts = [s.volume && "Tonnage", s.weight && "bodyweight", s.workoutTime && "time"].filter(Boolean);
+    const charts = [s.volume && "Tonnage", tracks.run && s.mileage && "mileage", s.weight && "bodyweight", s.workoutTime && "time"].filter(Boolean);
     return charts.length ? `${charts.join(", ")} · ${s.layout === "separate" ? "separate cards" : "one card"}` : "No charts selected";
   }
   if (id === "weeklyVolume") {
@@ -71,7 +72,7 @@ function Segmented({ value, options, onChange }) {
 // goes inside it -- which charts Trends shows and whether they share one
 // card, what Today includes, how Weekly volume lists muscles, and the
 // calendar extras.
-export default function HomeModulesEditor({ cards, settings, onChange, onSettingsChange, onClose }) {
+export default function HomeModulesEditor({ cards, settings, tracks, onChange, onSettingsChange, onClose }) {
   const drag = useDragReorder(onChange);
   const [editing, setEditing] = useState(null);
 
@@ -110,7 +111,7 @@ export default function HomeModulesEditor({ cards, settings, onChange, onSetting
                   </div>
                   <button onClick={() => setEditing(c.id)} style={{ flex: 1, minWidth: 0, background: "none", border: "none", textAlign: "left", padding: "4px 0" }}>
                     <div style={{ fontSize: 14.5, fontWeight: 600, color: c.enabled ? T.text : T.dim }}>{HOME_CARD_LABELS[c.id] || c.id} <span style={{ color: T.dim, fontWeight: 400 }}>›</span></div>
-                    <div style={{ fontSize: 12, color: T.dim, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{describe(c.id, settings[c.id])}</div>
+                    <div style={{ fontSize: 12, color: T.dim, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{describe(c.id, settings[c.id], tracks)}</div>
                   </button>
                   <Toggle on={c.enabled} onClick={() => toggle(i)} label={c.enabled ? "Hide card" : "Show card"} />
                 </div>
@@ -125,6 +126,7 @@ export default function HomeModulesEditor({ cards, settings, onChange, onSetting
               <button onClick={() => setEditing(null)} style={{ background: "none", border: "none", color: T.accent, fontSize: 14, fontWeight: 600 }}>Done</button>
             </div>
             <div style={{ borderTop: `1px solid ${T.line}` }}>
+              {editing === "program" && <SettingRow label="Everyone's progress"><Toggle on={s.people} onClick={() => set("program", { people: !s.people })} label="Everyone's progress" /></SettingRow>}
               {editing === "today" && (
                 <>
                   <SettingRow label="Recovery"><Toggle on={s.lastWorkout} onClick={() => set("today", { lastWorkout: !s.lastWorkout })} label="Last workout" /></SettingRow>
@@ -135,12 +137,13 @@ export default function HomeModulesEditor({ cards, settings, onChange, onSetting
               {editing === "trends" && (
                 <>
                   <SettingRow label="Tonnage over time"><Toggle on={s.volume} onClick={() => set("trends", { volume: !s.volume })} label="Volume" /></SettingRow>
+                  {tracks.run && <SettingRow label="Mileage over time"><Toggle on={s.mileage} onClick={() => set("trends", { mileage: !s.mileage })} label="Mileage" /></SettingRow>}
                   <SettingRow label="Bodyweight"><Toggle on={s.weight} onClick={() => set("trends", { weight: !s.weight })} label="Bodyweight" /></SettingRow>
                   <SettingRow label="Workout time"><Toggle on={s.workoutTime} onClick={() => set("trends", { workoutTime: !s.workoutTime })} label="Workout time" /></SettingRow>
                   <div style={{ padding: "14px 0 4px" }}>
                     <div style={{ fontSize: 13, color: T.dim, marginBottom: 8 }}>Layout</div>
                     <Segmented value={s.layout} options={[["switch", "One card, switch"], ["separate", "Separate cards"]]} onChange={(v) => set("trends", { layout: v })} />
-                    <div style={{ fontSize: 12, color: T.dim, marginTop: 8, lineHeight: 1.45 }}>Each chart keeps its own date range either way.</div>
+                    <div style={{ fontSize: 12, color: T.dim, marginTop: 8, lineHeight: 1.45 }}>Each chart keeps its own date range either way.{tracks.run && " Mileage always gets its own card."}</div>
                   </div>
                 </>
               )}

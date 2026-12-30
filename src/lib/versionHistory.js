@@ -5,6 +5,30 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.39.0",
+    date: "2026-12-30",
+    items: [
+      "migration_084: program_members.own_plan, save_program_plan, set_own_plan, program_template_ids (read access to templates used in a shared plan), template_groups, template_shares with send_templates / get_template_shares / respond_template_share, shoes.in_rotation. get_my_programs returns own_plan.",
+      "Shared plans: everyone in a program follows the owner's program_weeks rows unless own_plan is set. Earlier copies are kept but unused. Saving goes through save_program_plan, which refuses if the plan changed after the editor loaded it (p_seen).",
+      "Starting a lift from someone else's template uses its exercises and sets, not their notes or machine settings. Their custom exercises are left out, with a note.",
+      "ProgramCard.jsx on Home replaces the one-line program row, which only shows if the card is switched off.",
+      "Templates: buildFromHistory was right, but the Push / Pull / Legs buttons inside the builder only changed the set targets and left the first build's exercises. They now rebuild it, or offer to once it's been edited by hand. The sheet previews the exercises. fetchExerciseUsage pages past 1000 rows.",
+      "Import past runs left the Run tab. It's offered once, right after turning running on, and stays in Settings.",
+    ],
+  },
+  {
+    version: "1.38.0",
+    date: "2026-12-30",
+    items: [
+      "migration_083: shoes.default_for text[], starting_mi to 2 decimals, shoe_mileage view recreated; respond_program_invite copies the owner's current and all later weeks, not just the newest row (which would now be race week).",
+      "Multi-week plans reuse program_weeks: with a goal date, saveProgram writes one row per week through it. Nothing is planned after the date. Without a date it's still one repeating week, and older programs keep working as they are.",
+      "EditWeek is replaced by EditProgram (all weeks), WeekEditor (one week), SessionForm (add, change or move a session) and BuildUp. Edits carried to later weeks change only the fields that were changed (applyChange). buildUp grows the long run by an equal percentage each step, with eased weeks (-25%) and a taper (Bosquet 2007). longRunJumps flags runs over 10% past the longest in the 4 weeks before (Frandsen 2025, BJSM).",
+      "lib/streaks.js holds both streak rules; Home, the workout summary and share images all use it, and runs count. Day streak shows on Home's top card, weeks stay with the calendar.",
+      "Home: Mileage chart with its own range (Customize home, Trends). DaySheet.jsx opens from the calendar when a day has more than one session. Lifts with no tonnage (bodyweight only) are now marked and tappable there.",
+      "defaultShoe and suggestShoe in plan.js replace the last-used shoe in localStorage. exactMiles shows logged distance to 0.01.",
+    ],
+  },
+  {
     version: "1.37.0",
     date: "2026-12-30",
     items: [

@@ -93,6 +93,8 @@ Favorite name = filename (minus `.sql`), description = the text here.
 | 080 | `migration_080_program_week.sql` | Running and Program: week-based `programs`, `program_weeks`, `program_checks`, `runs`, `run_settings`, `shoes`, `program_partners` and partner read access. Needs 076. Run before deploying v1.35.0. |
 | 081 | `migration_081_programs_with_people.sql` | Several programs per person with `program_members`, weeks per person, shoe details. Carries over 080's training partners. Run right before deploying v1.36.0. |
 | 082 | `migration_082_run_import.sql` | Track surface, and `source`/`source_id`/`import_id` on `runs` for importing without duplicates. Run after 081, right before deploying v1.37.0. |
+| 083 | `migration_083_plans_and_shoe_defaults.sql` | Default shoes per run type, and invites copy the whole multi-week plan. Run after 082, right before deploying v1.38.0. |
+| 084 | `migration_084_shared_plans_and_template_groups.sql` | One shared plan per program, template groups, sending templates to friends, shoes in or out of rotation. Run after 083, right before deploying v1.39.0. |
 
 ## Tools (not part of the sequence — never run automatically, no number)
 

@@ -9,6 +9,26 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.39.0": {
+    title: "Train off the same plan",
+    items: [
+      "Share a program for real: you and a friend follow one plan, either of you can change it, and you each tick off your own. Lifts in it open for both of you.",
+      "Your program is now on Home, with today's sessions, your week and how everyone is doing.",
+      "Group templates for a training cycle and send the whole group to a friend.",
+      "Take shoes in or out of rotation, and look back at retired pairs or bring them back.",
+      "Fixed: when building a template from your most-used exercises, switching the kind of day now changes the exercises too.",
+    ],
+  },
+  "1.38.0": {
+    title: "Plan all the way to race day",
+    items: [
+      "Programs now cover every week up to your date. Set a typical week once, build up the long run, and change any week you like.",
+      "Your day streak is back on Home, and runs count toward it.",
+      "Mileage has its own chart on Home, next to tonnage.",
+      "Tap a day in the calendar to see that day's lift and run together, then open either one.",
+      "Set default shoes for each type of run. They're suggested on planned days and picked for you when you log. All miles now show to the hundredth.",
+    ],
+  },
   "1.37.0": {
     title: "Bring in your past runs",
     items: [

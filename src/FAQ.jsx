@@ -166,11 +166,27 @@ const SECTIONS = [
     items: [
       {
         term: "Program",
-        body: "A week you write yourself: lifts, runs and anything else, on the days you choose. It repeats until you change it, and changing it never rewrites past weeks. What you log links to it by itself: same day first, and if you missed a session, the same kind of run or workout on another day that week makes it up. A different kind shows as an extra and leaves the planned one open. Anything else, tap to tick it off.",
+        body: "A plan you write yourself: lifts, runs and anything else, on the days you choose. It covers every week up to your date, or repeats one week if you don't set a date. Changing it never rewrites past weeks. What you log links to it by itself: same day first, and if you missed a session, the same kind of run or workout on another day that week makes it up. A different kind shows as an extra and leaves the planned one open. Anything else, tap to tick it off.",
       },
       {
         term: "People In A Program",
-        body: "Add friends to any program you made. They start with a copy of your week and then change their own; nobody edits anyone else's. Everyone in it sees each other's week, runs (including heart rate, zones and notes) and finished lifts, but not body weight or workout notes. Anyone can leave, the person who made it can remove people, and unfriending someone takes you out of each other's programs.",
+        body: "Add friends to any program you made. You all follow one plan: anyone in it can change it, the change shows up for everybody, and you each tick off your own sessions. Lifts open the same template for all of you, with your own weights and history. To go your own way, open Edit and make a separate plan. Everyone sees each other's runs (including heart rate, zones and notes), finished lifts and any templates in the plan, but not body weight or workout notes. Anyone can leave, the person who made it can remove people, and unfriending someone takes you out of each other's programs.",
+      },
+      {
+        term: "Template Groups",
+        body: "Put templates that belong together, like one training cycle, in a group. You can send a whole group to a friend, and they get their own copy. Exercises you made yourself aren't included in what they get.",
+      },
+      {
+        term: "Streaks",
+        body: "Your day streak counts days with a lift or a run. One rest day between two doesn't break it; two in a row does. The week streak counts weeks, Monday to Sunday, with at least 2 sessions.",
+      },
+      {
+        term: "Planning to a Date",
+        body: "Give a program a race or goal date, set a typical week, and it fills every week up to that date. Tap any week to change it, then choose just that week or that week and later ones. Build up the long run grows it a little each step, with easier weeks and a taper if you want them.",
+      },
+      {
+        term: "Default Shoes",
+        body: "In Shoes, choose which types of run a pair is the default for. That pair is suggested when the run is planned and picked when you log it. You can always choose another. With no default, you get the pair you last wore for that type of run. A pair that's not in rotation is never suggested.",
       },
       {
         term: "Importing Runs",

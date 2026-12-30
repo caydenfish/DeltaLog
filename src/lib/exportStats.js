@@ -10,6 +10,7 @@
 import { toDisplay } from "./weight";
 import { e1RM } from "./programEngine";
 import { toLocalDateStr } from "./time";
+import { dayStreak } from "./streaks";
 
 const EPS = { weight: 0.05, e1rm: 0.5, volume: 0.5 };
 const TYPE_ORDER = ["weight", "e1rm", "volume"];
@@ -79,10 +80,8 @@ function workoutTotals(w, unit) {
   return { volume: Math.round(volume), sets, duration };
 }
 
-const dayMs = 86400000;
-const dayDate = (s) => new Date(`${s}T00:00:00`);
 
-export function buildExportStats({ data, history }) {
+export function buildExportStats({ data, history, runDates = [] }) {
   const unit = data.unit;
   const completedAt = data.completedAt ? new Date(data.completedAt) : new Date();
   const prior = (history || [])
@@ -180,12 +179,7 @@ export function buildExportStats({ data, history }) {
     volume: monthPrior.reduce((v, w) => v + workoutTotals(w, unit).volume, 0) + (data.totalVolume || 0),
     prs: monthPrior.reduce((n, w) => n + (prCountByWorkout[w.id] || 0), 0) + prExerciseCount,
   };
-  const days = [...new Set([...prior.map((w) => toLocalDateStr(w.completed_at)), today])].sort().reverse();
-  let streak = 1;
-  for (let i = 1; i < days.length; i++) {
-    if (Math.round((dayDate(days[i - 1]) - dayDate(days[i])) / dayMs) <= 2) streak++;
-    else break;
-  }
+  const streak = dayStreak([...prior.map((w) => toLocalDateStr(w.completed_at)), ...runDates, today], today);
 
   return { exercises, headline, prExerciseCount, compare, month, streak, hasHistory: prior.length > 0 };
 }

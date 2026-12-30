@@ -21,7 +21,7 @@ export function PrivacyBody({ T }) {
 
       <p><strong style={{ color: T.text }}>Progress photos.</strong> These are private to your account. No one else, including other users, can see them.</p>
 
-      <p><strong style={{ color: T.text }}>People in your programs.</strong> If you add a friend to a program, or join theirs, everyone in it sees each other's week, runs (including heart rate, zones and notes) and finished lifts. Nothing is shared until the person accepts, and anyone can leave at any time.</p>
+      <p><strong style={{ color: T.text }}>People in your programs.</strong> If you add a friend to a program, or join theirs, everyone in it shares one plan, which anyone in it can change, and sees each other's runs (including heart rate, zones and notes), finished lifts and any templates used in that plan. Nothing is shared until the person accepts, and anyone can leave at any time.</p>
 
       <p><strong style={{ color: T.text }}>Sharing.</strong> We do not sell or share your data with third parties, advertisers, or data brokers. If that ever changes, this policy will be updated first.</p>
 

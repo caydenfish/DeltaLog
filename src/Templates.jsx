@@ -17,6 +17,8 @@ import { IconX, IconDownload, IconDragHandle, IconChevronUp, IconChevronDown, Ic
 import ExercisePicker, { splitGroupFor, filterLibrary } from "./ExercisePicker";
 import CustomExerciseModal from "./CustomExerciseModal";
 import { useDragReorder, InsertionLine } from "./DragReorder";
+import { deleteTemplateGroup, fetchTemplateGroups, fetchTemplateShares, headingAt, orderByGroup, respondTemplateShare } from "./lib/templateGroups";
+import { GroupSheet, Incoming, SendSheet } from "./TemplateGroupSheets";
 
 import { BTN_TEXT, BTN_RADIUS } from "./lib/buttons";
 // ============================================================================
@@ -95,12 +97,13 @@ function PlanChoices({ plan, onPlan }) {
 }
 
 // Planned sets per muscle against what the day needs, with a one-tap fix.
-function SetGuide({ plan, onPlan, rows, onRaise, onAdd }) {
+function SetGuide({ plan, onPlan, rows, onRaise, onAdd, onRebuild, dayLabel }) {
   const fix = { flexShrink: 0, maxWidth: "58%", minHeight: 40, padding: "4px 10px", border: `1px solid ${T.line}`, borderRadius: BTN_RADIUS, background: T.surface2, color: T.text, fontSize: 13, fontWeight: 600, textAlign: "left", lineHeight: 1.25 };
   const color = { ok: T.green, high: tc("#D9894A"), low: tc("#D9894A"), missing: tc("#D9894A") };
   return (
     <div style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 12, padding: 12, marginBottom: 12 }}>
       <PlanChoices plan={plan} onPlan={onPlan} />
+      {onRebuild && <button type="button" onClick={onRebuild} style={{ width: "100%", minHeight: 44, marginTop: 12, border: `1px solid ${T.accent}`, background: "none", color: T.text, fontSize: 14.5, fontWeight: 600, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>Swap in my most-used for {dayLabel.toLowerCase()}</button>}
       <div style={{ margin: "12px 0 4px", fontSize: 13, color: T.dim }}>Aim for <b style={{ color: T.text }}>{sessionTarget(plan)} sets</b> per muscle each time</div>
       {rows.map((r) => (
         <div key={r.key} style={{ minHeight: 48, padding: "4px 0", display: "flex", alignItems: "center", gap: 10, borderTop: `1px solid ${T.line}` }}>
@@ -198,9 +201,24 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
   const focus = IDEOLOGIES[getPrefs().trainingIdeology] ? getPrefs().trainingIdeology : "Hypertrophy";
   const focusRange = { low: IDEOLOGIES[focus].low, high: IDEOLOGIES[focus].high };
 
+  // The list as shown: grouped templates together under their heading.
+  // Dragging reorders inside a group; the group itself is set in its sheet.
+  const [groups, setGroups] = useState([]);
+  const [shares, setShares] = useState([]);
+  const [groupSheet, setGroupSheet] = useState(null); // { group } or { group: null } for a new one
+  const [groupMenu, setGroupMenu] = useState(null);
+  const [sending, setSending] = useState(null); // { group } | { template }
+  const [notice, setNotice] = useState(null);
+  const ordered = useMemo(() => orderByGroup(templates || [], groups), [templates, groups]);
+  async function refreshList() {
+    const [t, g, s] = await Promise.all([fetchTemplates(user.id), fetchTemplateGroups(user.id), fetchTemplateShares()]);
+    setTemplates(t); setGroups(g); setShares(s);
+  }
+
   const templateDrag = useDragReorder((updater) => {
     setTemplates((prev) => {
-      const next = typeof updater === "function" ? updater(prev) : updater;
+      const shown = orderByGroup(prev, groups);
+      const next = orderByGroup(typeof updater === "function" ? updater(shown) : updater, groups);
       reorderTemplates(next.map((t) => t.id)).catch((err) => setError(err.message));
       return next;
     });
@@ -216,6 +234,9 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
         setLibrary(withPickerUsage(lib, usage, favIds));
         setTemplates(t);
         setArchivedTemplates(archived);
+        // Newer tables; templates still work if the update hasn't been run.
+        const [g, s] = await Promise.all([fetchTemplateGroups(user.id).catch(() => []), fetchTemplateShares().catch(() => [])]);
+        if (!cancelled) { setGroups(g); setShares(s); }
       } catch (err) {
         if (!cancelled) setError(err.message);
       }
@@ -245,14 +266,33 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
     setShowCoverage(false);
     setGuide(g);
     setUndo(null);
+    built.current = null;
     snapshot.current = JSON.stringify({ n, p });
     setMode("build");
     if (p.length === 0 && !g) openPicker({ kind: "add" });
   }
 
+  // Exercises exactly as "most-used" picked them, while nothing has been
+  // changed by hand since; lets the day buttons in the builder rebuild it.
+  const built = useRef(null);
+  const mostUsed = (plan) => buildFromHistory(library || [], plan, newPick, defaultWorkingSets());
+  const dayLabelOf = (plan) => GUIDE_DAYS.find((d) => d.key === plan.day).label;
+  function rebuildFor(plan) {
+    const next = mostUsed(plan);
+    setPicks(next); setExpandedId(null); setGuide(plan);
+    setName((n) => (!n || GUIDE_DAYS.some((d) => d.label === n) ? dayLabelOf(plan) : n));
+    built.current = { plan, picks: JSON.stringify(next) };
+  }
+  function changeGuide(plan) {
+    if (built.current && built.current.picks === JSON.stringify(picks)) rebuildFor(plan);
+    else setGuide(plan);
+  }
+  // Built for one day, edited since, and now looking at another day.
+  const canRebuild = !!built.current && !!guide && (built.current.plan.day !== guide.day || built.current.plan.perWeek !== guide.perWeek);
   function buildMostUsed() {
-    const day = GUIDE_DAYS.find((d) => d.key === auto.day);
-    openBuilder({ name: day.label, picks: buildFromHistory(library || [], auto, newPick, defaultWorkingSets()), guide: auto });
+    const next = mostUsed(auto);
+    openBuilder({ name: dayLabelOf(auto), picks: next, guide: auto });
+    built.current = { plan: auto, picks: JSON.stringify(next) };
     snapshot.current = ""; // built for you but not saved, so leaving asks first
     setAuto(null);
   }
@@ -441,6 +481,11 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
     setTemplates((prev) => prev.filter((x) => x.id !== t.id));
     setArchivedTemplates((prev) => (prev || []).filter((x) => x.id !== t.id));
   });
+  const respondShare = (s, accept) => run("share", async () => {
+    const skipped = await respondTemplateShare(s.id, accept);
+    await refreshList();
+    setNotice(accept ? `Added ${s.group_name || s.templates[0].name}.${skipped ? ` Left out ${skipped} exercise${skipped === 1 ? "" : "s"} they made themselves.` : ""}` : null);
+  });
   async function handleShare(t) {
     setMenuFor(null);
     setShareState({ busy: true, name: t.name });
@@ -565,9 +610,23 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
                 No templates yet. Build one and it'll be one tap away next time you start a workout.
               </div>
             )}
-            {templates?.map((t, i) => (
+            {notice && <div role="status" style={{ marginBottom: 14, padding: "10px 12px", border: `1px solid ${T.line}`, borderRadius: 10, fontSize: 13.5, color: T.text }}>{notice}</div>}
+            <Incoming shares={shares} busy={busyId === "share"} onRespond={respondShare} />
+            {ordered.length > 1 && !groups.length && (
+              <button onClick={() => setGroupSheet({ group: null })} style={{ width: "100%", minHeight: 44, marginBottom: 10, border: "none", background: "none", color: T.dim, fontSize: 14, fontWeight: 600 }}>Group templates for a training cycle</button>
+            )}
+            {ordered.map((t, i) => {
+              const heading = headingAt(ordered, groups, i);
+              const group = groups.find((g) => g.id === t.group_id);
+              return (
+              <div key={t.id}>
+              {heading && (
+                <div style={{ minHeight: 44, marginTop: i ? 10 : 0, display: "flex", alignItems: "center" }}>
+                  <h2 style={{ flex: 1, margin: 0, fontFamily: display, fontSize: 18, fontWeight: 700, color: group ? T.accent : T.dim, ...ellipsis }}>{heading}</h2>
+                  {group && <button onClick={() => setGroupMenu(group)} aria-label={`More actions for ${heading}`} style={{ ...iconBtn, width: 44, height: 44, border: "none", background: "none", marginRight: 6 }}><IconMoreHorizontal size={18} /></button>}
+                </div>
+              )}
               <div
-                key={t.id}
                 ref={(el) => (templateDrag.rowRefs.current[i] = el)}
                 style={{ position: "relative", background: T.surface, border: `1px solid ${T.line}`, borderRadius: 12, marginBottom: 8, display: "flex", alignItems: "center", opacity: templateDrag.dragIndex === i || busyId === t.id ? 0.5 : 1 }}
               >
@@ -587,7 +646,12 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
                   <IconMoreHorizontal size={18} />
                 </button>
               </div>
-            ))}
+              </div>
+              );
+            })}
+            {groups.length > 0 && ordered.length > 0 && (
+              <button onClick={() => setGroupSheet({ group: null })} style={{ width: "100%", minHeight: 44, border: "none", background: "none", color: T.dim, fontSize: 14, fontWeight: 600 }}>+ New group</button>
+            )}
 
             <button onClick={() => setShowArchived(!showArchived)} style={{ width: "100%", background: "none", border: "none", padding: "14px 4px", marginTop: 4, display: "flex", justifyContent: "space-between", alignItems: "center", color: T.dim }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>Archived{archivedTemplates && archivedTemplates.length > 0 ? ` (${archivedTemplates.length})` : ""}</span>
@@ -643,7 +707,9 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
               {guide && (
                 <SetGuide
                   plan={guide}
-                  onPlan={setGuide}
+                  onPlan={changeGuide}
+                  onRebuild={canRebuild ? () => rebuildFor(guide) : null}
+                  dayLabel={dayLabelOf(guide)}
                   rows={guideFor(picks, guide, library || [])}
                   onRaise={(p) => updatePick(p.id, { planned: p.planned + 1 })}
                   onAdd={addSuggested}
@@ -805,6 +871,15 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
             <div style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 21, fontWeight: 700, color: T.text }}>Build from my most-used</div>
             <div style={{ margin: "4px 0 16px", fontSize: 14, lineHeight: 1.45, color: T.dim }}>Uses the exercises you've logged most, with enough sets for each muscle. You can change anything after.</div>
             <PlanChoices plan={auto} onPlan={setAuto} />
+            {(() => {
+              const list = mostUsed(auto);
+              return (
+                <div aria-live="polite" style={{ marginTop: 14, maxHeight: "32dvh", overflowY: "auto", borderTop: `1px solid ${T.line}` }}>
+                  {list.map((p) => <div key={p.id} style={{ minHeight: 38, display: "flex", alignItems: "center", gap: 10, borderBottom: `1px solid ${T.line}`, fontSize: 14, color: T.text }}><span style={{ flex: 1, ...ellipsis }}>{p.name}</span><span style={{ color: T.dim, whiteSpace: "nowrap" }}>{p.planned} sets</span></div>)}
+                  {list.length === 0 && <div style={{ padding: "12px 0", fontSize: 14, lineHeight: 1.45, color: T.dim }}>You haven't logged anything for {dayLabelOf(auto).toLowerCase()} yet. Build it and the guide will suggest exercises.</div>}
+                </div>
+              );
+            })()}
             <button onClick={buildMostUsed} style={{ width: "100%", height: 50, marginTop: 18, border: "none", background: T.accent, color: T.bg, fontSize: 16, fontWeight: 700, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>Build template</button>
           </div>
         </Sheet>
@@ -818,6 +893,7 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
             {[
               ["Edit", () => startEdit(menuFor)],
               ["Duplicate", () => handleDuplicate(menuFor)],
+              ["Send to a friend", () => { setSending({ template: menuFor }); setMenuFor(null); }],
               ["Share code", () => handleShare(menuFor)],
               ["Archive", () => handleArchive(menuFor)],
             ].map(([label, fn]) => (
@@ -827,6 +903,19 @@ export default function Templates({ user, onClose, initialPicks, startNew, onSav
           </div>
         </Sheet>
       )}
+
+      {groupMenu && (
+        <Sheet onClose={() => setGroupMenu(null)}>
+          <div style={{ padding: "16px 16px 6px", fontFamily: "'Chakra Petch', sans-serif", fontSize: 20, fontWeight: 700, color: T.text, ...ellipsis }}>{groupMenu.name}</div>
+          <div style={{ padding: "4px 8px 12px" }}>
+            <button onClick={() => { setSending({ group: groupMenu, count: ordered.filter((t) => t.group_id === groupMenu.id).length }); setGroupMenu(null); }} style={menuRow()}>Send to a friend</button>
+            <button onClick={() => { setGroupSheet({ group: groupMenu }); setGroupMenu(null); }} style={menuRow()}>Edit group</button>
+            <button onClick={() => run("group", async () => { await deleteTemplateGroup(groupMenu.id); setGroupMenu(null); await refreshList(); })} style={menuRow()}>Ungroup (keeps the templates)</button>
+          </div>
+        </Sheet>
+      )}
+      {groupSheet && <GroupSheet userId={user.id} group={groupSheet.group} groups={groups} templates={ordered} onClose={() => setGroupSheet(null)} onSaved={async () => { await refreshList(); setGroupSheet(null); }} />}
+      {sending && <SendSheet {...sending} onClose={() => setSending(null)} />}
 
       {confirmDeleteFor && (
         <Dialog title={`Delete ${confirmDeleteFor.name}?`} body="This removes the template for good. Workouts you've already logged from it aren't affected. Archive it instead if you might want it back." onCancel={() => setConfirmDeleteFor(null)} confirmLabel="Delete" danger busy={busyId === confirmDeleteFor.id} onConfirm={() => handleDelete(confirmDeleteFor)} />

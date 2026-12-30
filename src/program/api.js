@@ -39,7 +39,7 @@ export async function loadTraining(userId) {
   const others = ids.filter((id) => id !== userId);
   const byDate = (q) => q.order("date").order("created_at").order("id");
   const [weeks, checks, mine, theirs, lifts, shoes, settings] = await Promise.all([
-    joined.length ? ok(supabase.from("program_weeks").select("program_id, user_id, starts_on, sessions").in("program_id", joined)) : [],
+    joined.length ? every(() => supabase.from("program_weeks").select("program_id, user_id, starts_on, sessions, updated_at").in("program_id", joined).order("program_id").order("user_id").order("starts_on")) : [],
     ok(supabase.from("program_checks").select("user_id, date, session_id").in("user_id", ids).gte("date", addDays(today, -35))),
     every(() => byDate(supabase.from("runs").select("*").eq("user_id", userId))),
     others.length ? every(() => byDate(supabase.from("runs").select("*").in("user_id", others).gte("date", addDays(today, -56)))) : [],
@@ -59,14 +59,20 @@ export async function loadTraining(userId) {
   const programs = joined.map((id) => {
     const members = rows.filter((r) => r.program_id === id);
     const { name, goal_date, owner_id } = members[0];
+    // Everyone follows the shared plan (the owner's rows) unless they've split off.
+    const planOf = (m) => weeks.filter((w) => w.program_id === id && w.user_id === (m.own_plan ? m.user_id : owner_id));
+    const mine = members.find((m) => m.user_id === userId);
     const people = members.filter((m) => m.status === "active")
       .sort((a, b) => (b.user_id === userId) - (a.user_id === userId))
       .map((m) => ({
         ...base(m.user_id, m.user_id === userId ? "You" : m.first_name || displayName(m)),
         program: { id, name, goal_date, created_at: m.joined_at || m.created_at },
-        weeks: weeks.filter((w) => w.program_id === id && w.user_id === m.user_id),
+        weeks: planOf(m), ownPlan: !!m.own_plan,
       }));
-    return { id, name, goal_date, owner_id, isOwner: owner_id === userId, people, members };
+    return {
+      id, name, goal_date, owner_id, isOwner: owner_id === userId, people, members, ownPlan: !!mine.own_plan,
+      seen: planOf(mine).map((w) => w.updated_at).sort((a, b) => new Date(a) - new Date(b) || (a < b ? -1 : 1)).pop() || null,
+    };
   });
   const invites = rows.filter((r) => r.user_id === userId && r.status === "invited").map((r) => ({
     program_id: r.program_id, name: r.name,
@@ -75,18 +81,14 @@ export async function loadTraining(userId) {
   return { today, me: base(userId, "You"), programs, invites, shoes: shoes || [] };
 }
 
-// Your own week in a program; the name and goal date belong to its owner.
-export async function saveWeek(userId, program, { name, goalDate, sessions }) {
-  const fields = { name, goal_date: goalDate };
-  let id = program?.id;
-  if (!id) id = (await ok(supabase.from("programs").insert({ ...fields, user_id: userId, kind: "week" }).select("id").single())).id;
-  else if (program.isOwner) await ok(supabase.from("programs").update(fields).eq("id", id));
-  await ok(supabase.from("program_weeks").upsert(
-    { program_id: id, user_id: userId, starts_on: mondayOf(toLocalDateStr(new Date())), sessions, updated_at: new Date().toISOString() },
-    { onConflict: "program_id,user_id,starts_on" },
-  ));
-  return id;
-}
+// Saves a plan, one row per week, and makes the program if there isn't one.
+// The database decides whose plan it is: the shared one, or your own if
+// you've split off. `program.seen` guards against two people editing at once.
+export const saveProgram = (program, { name, goalDate, weeks }) => ok(supabase.rpc("save_program_plan", {
+  p_program: program?.id ?? null, p_name: name, p_goal: goalDate, p_weeks: weeks, p_seen: program?.seen ?? null,
+}));
+// true: a separate copy to change on your own. false: follow the shared plan.
+export const setOwnPlan = (programId, own) => ok(supabase.rpc("set_own_plan", { p_program: programId, p_own: own }));
 export const endProgram = (id) => ok(supabase.from("programs").update({ status: "completed", ended_at: new Date().toISOString() }).eq("id", id));
 
 export const setCheck = (userId, date, sessionId, on) => ok(on
@@ -106,10 +108,19 @@ export async function importRuns(userId, runs, importId) {
 export const undoImport = (userId, importId) => ok(supabase.from("runs").delete().eq("user_id", userId).eq("import_id", importId));
 export const deleteRun = (id) => ok(supabase.from("runs").delete().eq("id", id));
 
-export const addShoe = (userId, shoe) => ok(supabase.from("shoes").insert({ ...shoe, user_id: userId }));
-export const updateShoe = (id, shoe) => ok(supabase.from("shoes").update(shoe).eq("id", id));
+// Saves a pair (new when id is null). Each run type has one default pair,
+// so claiming a type takes it off whichever pair had it.
+export async function saveShoe(userId, id, shoe, shoes) {
+  await ok(id ? supabase.from("shoes").update(shoe).eq("id", id) : supabase.from("shoes").insert({ ...shoe, user_id: userId }));
+  for (const other of shoes) {
+    const had = other.default_for || [];
+    const left = had.filter((t) => !shoe.default_for.includes(t));
+    if (other.id !== id && left.length < had.length) await ok(supabase.from("shoes").update({ default_for: left }).eq("id", other.id));
+  }
+}
 export const saveZones = (userId, zones, easyZone) => ok(supabase.from("run_settings").upsert(
   { user_id: userId, hr_zones: zones, easy_zone: easyZone, updated_at: new Date().toISOString() }, { onConflict: "user_id" }));
+export const unretireShoe = (id) => ok(supabase.from("shoes").update({ retired_at: null }).eq("id", id));
 export const retireShoe = (id) => ok(supabase.from("shoes").update({ retired_at: new Date().toISOString() }).eq("id", id));
 
 export const inviteToProgram = (programId, friendId) => ok(supabase.rpc("invite_to_program", { p_program: programId, p_friend: friendId }));

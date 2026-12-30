@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { colorFor } from "../lib/social";
 import MilesChart from "../run/MilesChart";
-import { buildExport, exportToCsv, headsUp, miles, progressFor } from "./plan";
+import { buildExport, exportToCsv, headsUp, exactMiles, progressFor } from "./plan";
 import { T, ErrorNote, outline, section } from "./ui";
 
 const fitnessText = (n) => (n == null ? "Not yet" : Math.abs(n) < 2 ? "Steady" : `${n > 0 ? "Up" : "Down"} ${Math.abs(n)}%`);
@@ -33,7 +33,7 @@ export default function ProgressTab({ program, today, shoes, tracks, daysOut }) 
   const rows = [
     ["Sessions done", "last 4 weeks", (s) => (s.donePct == null ? "–" : `${s.donePct}%`)],
     ...(tracks.run ? [
-      ["Longest run", "last 8 weeks", (s) => (s.longest ? `${miles(s.longest)} mi` : "–")],
+      ["Longest run", "last 8 weeks", (s) => (s.longest ? `${exactMiles(s.longest)} mi` : "–")],
       ["Easy run fitness", "speed per heartbeat", (s) => fitnessText(s.fitness)],
     ] : []),
   ];

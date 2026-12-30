@@ -10,7 +10,7 @@ import Friends from "./Friends";
 import { fetchGroupInvites, joinGroupSession, leaveGroupSession, fetchGroupSession, fetchMyOpenLobby, fetchMyHandle, shareDeltaLog, inviteText, inviteLink, getPendingAdd, clearPendingAdd } from "./lib/social";
 import AddFriendSheet from "./AddFriendSheet";
 import { supabase } from "./lib/supabaseClient";
-import { fetchWorkoutHistory, fetchStreak, fetchProfile, saveProfile, fetchUnseenFeedbackCount, markFeedbackViewed, fetchAnnouncements, postAnnouncement, updateAnnouncement, setAnnouncementArchived, deleteAnnouncement, markAnnouncementsViewed, fetchMyNotifications, markNotificationsRead, dismissNotification, fetchDismissedAnnouncementIds, dismissAnnouncementForUser, fetchTemplateExercises, fetchPollVotes, castPollVote } from "./lib/queries";
+import { fetchWorkoutHistory, fetchProfile, saveProfile, fetchUnseenFeedbackCount, markFeedbackViewed, fetchAnnouncements, postAnnouncement, updateAnnouncement, setAnnouncementArchived, deleteAnnouncement, markAnnouncementsViewed, fetchMyNotifications, markNotificationsRead, dismissNotification, fetchDismissedAnnouncementIds, dismissAnnouncementForUser, fetchTemplateExercises, fetchPollVotes, castPollVote } from "./lib/queries";
 import { getPrefs, setPref, getChartRange, setChartRange, getHomeCards, setHomeCards, getHomeCardSettings, setHomeCardSettings } from "./lib/prefs";
 import WeeklyVolumeCard from "./WeeklyVolume";
 import { computeTrainingLoad } from "./lib/trainingLoad";
@@ -29,7 +29,7 @@ import HomeChartCard, { RangeSwitcher } from "./HomeChartCard";
 import WeeklyGoalsBodyMap from "./WeeklyGoalsBodyMap";
 import ProgramScreen from "./program/ProgramScreen";
 import { useTraining } from "./program/useTraining";
-import { addDays, mondayOf, progressFor, resolveWeek, todaysSessions } from "./program/plan";
+import { addDays, dayLabel, daysBetween, defaultShoe, exactMiles, mondayOf, resolveWeek, todaysSessions } from "./program/plan";
 import { Header as PanelHeader, Overlay, quiet } from "./program/ui";
 import LogRun from "./run/LogRun";
 import RunTab from "./run/RunTab";
@@ -38,7 +38,9 @@ import HrZones from "./run/HrZones";
 import Shoes from "./run/Shoes";
 import ImportRuns from "./run/ImportRuns";
 import { KeypadForm } from "./run/Keypad";
-import MilesChart from "./run/MilesChart";
+import DaySheet from "./DaySheet";
+import ProgramCard from "./program/ProgramCard";
+import { dayStreak, weekStreak as countWeeks } from "./lib/streaks";
 import LiftTab from "./LiftTab";
 import HomeModulesEditor from "./HomeModulesEditor";
 import AdminTaxonomyManager from "./AdminTaxonomyManager";
@@ -177,27 +179,6 @@ function buildLastWorkoutInsight(history) {
   }
 
   return { daysSince, muscles, tip, status };
-}
-
-// Consecutive weeks (Mon to Sun) with 2+ completed workouts. The current
-// week counts once it reaches 2; until then it doesn't break the run.
-function computeWeekStreak(history) {
-  if (!history || history.length === 0) return 0;
-  const weekStart = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
-  const counts = new Map();
-  for (const w of history) {
-    if (!w.completed_at) continue;
-    const k = weekStart(w.completed_at).getTime();
-    counts.set(k, (counts.get(k) || 0) + 1);
-  }
-  const cursor = weekStart(Date.now());
-  let n = (counts.get(cursor.getTime()) || 0) >= 2 ? 1 : 0;
-  for (;;) {
-    cursor.setDate(cursor.getDate() - 7);
-    if ((counts.get(cursor.getTime()) || 0) >= 2) n += 1;
-    else break;
-  }
-  return n;
 }
 
 // Hours since each muscle group (category) last got a working set, split
@@ -345,6 +326,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   }
   const [volumeRange, setVolumeRange] = useModuleRange("volume");
   const [weightRange, setWeightRange] = useModuleRange("weight");
+  const [mileageRange, setMileageRange] = useModuleRange("mileage");
   const [workoutTimeRange, setWorkoutTimeRange] = useModuleRange("workoutTime");
   const [muscleRange, setMuscleRange] = useModuleRange("muscleBreakdown");
   // Which sets/muscle-role the Muscle breakdown heatmap counts -- persisted
@@ -426,7 +408,6 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
     return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
   })();
   const [history, setHistory] = useState(null); // null = loading
-  const [streak, setStreak] = useState(0);
   const [error, setError] = useState(null);
   const [showMenu, setShowMenu] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState("");
@@ -608,10 +589,9 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
       try {
         // Always pull "all" history once — the range selector filters it
         // client-side, and the calendar needs the full picture anyway.
-        const [h, s, p] = await Promise.all([fetchWorkoutHistory(user.id, null), fetchStreak(user.id), fetchProfile(user.id)]);
+        const [h, p] = await Promise.all([fetchWorkoutHistory(user.id, null), fetchProfile(user.id)]);
         if (cancelled) return;
         setHistory(h);
-        setStreak(s);
         if (p) {
           setProfile(p);
         }
@@ -640,7 +620,11 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
     setPref("runningChoiceMade", true);
   }
 
+  const [offeredImport, setOfferedImport] = useState(() => !!getPrefs().runImportOffered);
+  function importOffered() { setOfferedImport(true); setPref("runImportOffered", true); }
+
   // Bottom menu (v1.35.0). Settings is a layer (showMenu), not a tab.
+  const [openProgram, setOpenProgram] = useState(null); // which one to show when opened from Home
   const [tab, setTab] = useState("home"); // home | lift | run | program
 
   // Runs, shoes, zones and program, shared by Home, Run and Program. If it
@@ -655,7 +639,8 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   // Today across every program you're in.
   const todays = useMemo(() => (trainingData?.programs.length ? todaysSessions(trainingData.programs, trainingData.today) : null), [trainingData]);
   const todaysLeft = (todays || []).filter((x) => !x.done);
-  const todaysPlan = !todays ? null : todays.length === 0 ? "Rest day" : todaysLeft.map((x) => x.label).join(", ") || "All done today";
+  const withShoe = (x) => { const s = x.kind === "run" && defaultShoe(trainingData.shoes, x.run_type); return s ? `${x.label} in ${s.name}` : x.label; };
+  const todaysPlan = !todays ? null : todays.length === 0 ? "Rest day" : todaysLeft.map(withShoe).join(", ") || "All done today";
   const todaysRun = todaysLeft.find((x) => x.kind === "run") || null;
 
   // Start on a planned lift: its template if it still exists, otherwise an
@@ -953,6 +938,13 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
     () => bucketSeries(summarizeWorkoutDuration(workoutTimeFilteredHistory), workoutTimeRange, "minutes", "sum"),
     [workoutTimeFilteredHistory, workoutTimeRange]
   );
+  const myRuns = trainingData?.me.runs; // empty when running is off
+  const mileageData = useMemo(() => {
+    const days = (RANGES.find((r) => r.key === mileageRange) || RANGES[1]).days;
+    const from = toLocalDateStr(isoDaysAgo(days));
+    const points = (myRuns || []).filter((r) => r.date >= from).map((r) => ({ date: r.date, miles: Number(r.distance_mi) }));
+    return bucketSeries(points, mileageRange, "miles", "sum", 2);
+  }, [myRuns, mileageRange]);
 
   // The chart-lock summary card (below) needs to know each metric's
   // current range to label the selected bucket correctly, since they can
@@ -966,12 +958,11 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   const programForecastDates = useMemo(() => plannedDates(trainingData, calendarByDate), [trainingData, calendarByDate]);
   const insight = useMemo(() => buildLastWorkoutInsight(history), [history]);
   const trainingLoadSummary = useMemo(() => computeTrainingLoad(history || []), [history]);
-  // v1.28.0: consistency in weeks, not days. A week counts when it has 2+
-  // workouts (each muscle about twice a week beats once for growth:
-  // Schoenfeld, Ogborn & Krieger, Sports Med 2016). The current week
-  // only adds once it reaches 2, so an unfinished week never breaks it.
-  // Day streaks punished the rest days a split depends on.
-  const weekStreak = useMemo(() => computeWeekStreak(history), [history]);
+  // Lifts and runs both count. Days (one rest day between two is fine)
+  // lead on Home; weeks with 2+ sessions sit with the calendar.
+  const trainedDays = useMemo(() => [...(history || []).filter((w) => w.completed_at).map((w) => toLocalDateStr(w.completed_at)), ...(myRuns || []).map((r) => r.date)], [history, myRuns]);
+  const streak = dayStreak(trainedDays, toLocalDateStr(new Date()));
+  const weekStreak = countWeeks(trainedDays, toLocalDateStr(new Date()));
   const recovery = useMemo(() => computeRecovery(history), [history, nowTick]);
   const [showRecoveryInfo, setShowRecoveryInfo] = useState(false);
   const [iconNotice, setIconNotice] = useState(() => {
@@ -987,17 +978,16 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
     setIconNotice(false);
   }
 
-  function handleDayClick(dateStr) {
-    const workouts = workoutsByDate[dateStr];
-    if (!workouts || workouts.length === 0) return;
-    if (workouts.length === 1) {
-      setHistoryView({ initialWorkoutId: workouts[0].id });
-    } else {
-      // Multiple sessions on the same day — open the same list-style view
-      // as "View full history", just scoped to this one date, instead of
-      // arbitrarily guessing which of the day's sessions to jump into.
-      setHistoryView({ dateFilter: dateStr });
-    }
+  // One thing that day opens it; more than one shows them side by side.
+  const [dayOpen, setDayOpen] = useState(null);
+  const openWorkout = (id) => setHistoryView({ initialWorkoutId: id });
+  const openRun = (run) => setRunDraft({ date: run.date, session: null, run });
+  const onDay = (date) => ({ workouts: workoutsByDate[date] || [], runs: (myRuns || []).filter((x) => x.date === date) });
+  function handleDayClick(date) {
+    const { workouts, runs } = onDay(date);
+    if (workouts.length + runs.length > 1) setDayOpen(date);
+    else if (workouts.length) openWorkout(workouts[0].id);
+    else if (runs.length) openRun(runs[0]);
   }
 
   // Back gesture on Home (v1.14.3): closes the top-most open overlay,
@@ -1010,6 +1000,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
     [showLiftPrefs, () => setShowLiftPrefs(false)],
     [muscleDetail, () => setMuscleDetail(null)],
     [historyView, () => setHistoryView(null)],
+    [dayOpen, () => setDayOpen(null)], // under a run or workout opened from it
     [showAdminFeedback, () => setShowAdminFeedback(false)],
     [showAdminHome, () => setShowAdminHome(false)],
     [showAdminRoles, () => setShowAdminRoles(false)],
@@ -1084,7 +1075,11 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
     );
   }
 
-  const programRow = todaysPlan && (
+  // Only for people with nothing logged yet, one question at a time.
+  const runIntro = trainingData?.me.runs.length !== 0 ? null : !runningChosen && tracks.lift ? "ask" : !offeredImport ? "import" : null;
+
+  // Shown when the Program card is switched off.
+  const programRow = todaysPlan && !homeCards.find((c) => c.id === "program")?.enabled && (
     <button onClick={() => setTab("program")} style={{ width: "100%", minHeight: 44, padding: "8px 12px", display: "flex", alignItems: "center", gap: 8, border: `1px solid ${T.line}`, borderRadius: BTN_RADIUS, background: "none", color: T.text, fontFamily: "inherit", fontSize: 14, textAlign: "left" }}>
       <span style={{ flex: 1, minWidth: 0 }}><span style={{ color: T.dim }}>Program</span> <b style={{ fontWeight: 600 }}>{todaysPlan}</b></span>
       <span style={{ color: T.dim }}>›</span>
@@ -1112,12 +1107,12 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
         )}
         {tab === "run" && (
           <TabBody wide={isDesktop}>
-            {!runningChosen && tracks.lift && trainingData?.me.runs.length === 0
-              ? <RunIntro onKeep={markRunningChosen} onTurnOff={() => { toggleTrack("run"); setTab("home"); flashLobbyNote("Running is off. Turn it back on in Settings."); }} />
-              : <RunTab user={user} training={training} onLogRun={setRunDraft} onOpenZones={() => setRunPanel("zones")} onImport={() => setRunPanel("import")} />}
+            {runIntro
+              ? <RunIntro step={runIntro} onImport={() => { importOffered(); setRunPanel("import"); }} onSkip={importOffered} onKeep={markRunningChosen} onTurnOff={() => { toggleTrack("run"); setTab("home"); flashLobbyNote("Running is off. Turn it back on in Settings."); }} />
+              : <RunTab user={user} training={training} onLogRun={setRunDraft} onOpenZones={() => setRunPanel("zones")}/>}
           </TabBody>
         )}
-        {tab === "program" && <TabBody wide={isDesktop}><ProgramScreen user={user} training={training} tracks={tracks} onStartLift={startPlannedLift} onLogRun={setRunDraft} onOpenFriends={() => setShowFriends(true)} /></TabBody>}
+        {tab === "program" && <TabBody wide={isDesktop}><ProgramScreen user={user} training={training} openId={openProgram} tracks={tracks} onStartLift={startPlannedLift} onLogRun={setRunDraft} onOpenFriends={() => setShowFriends(true)} /></TabBody>}
         {tab === "home" && (<>
         {/* Header — a fixed flex sibling above the scrolling content, same pattern as the Start Workout bar below, rather than sticky positioning inside the scroll container (which never reliably stuck: the content div's ancestors only had minHeight set, so the whole page scrolled at the window level instead of the div clipping/scrolling internally). */}
         <div style={{ padding: "14px 12px 10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: T.bg, flexShrink: 0 }}>
@@ -1162,15 +1157,19 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
           ))}
           {!isDesktop && (() => {
             const resumable = activeWorkout && !activeWorkout.isPaused;
-            const ds = insight ? insight.daysSince : null;
+            const lastDay = trainedDays.reduce((a, b) => (b > a ? b : a), "");
+            const ds = lastDay ? Math.max(0, daysBetween(lastDay, toLocalDateStr(new Date()))) : null;
             const sub = resumable ? `Running ${activeWorkoutElapsed}`
               : !tracks.lift ? "Log a run whenever you're done"
-              : ds === null || ds === undefined ? "Log your first workout"
+              : ds === null ? "Log your first workout"
               : ds === 0 ? "Last session today" : ds === 1 ? "Last session yesterday" : `Last session ${ds} days ago`;
             return (
               <div style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 16, padding: 18, marginBottom: 16, display: "flex", flexDirection: "column", gap: 10 }}>
-                <span style={{ fontFamily: "'Saira Condensed', sans-serif", fontSize: 14, fontWeight: 600, letterSpacing: 1.4, textTransform: "uppercase", color: T.dim }}>{resumable ? "In progress" : "Today"}</span>
-                <span style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 30, fontWeight: 700, lineHeight: 1, color: T.text }}>{resumable ? "Keep going" : !tracks.lift ? "Ready to run" : ds === 0 ? "Trained today" : tracks.run ? "Ready to train" : "Ready to lift"}</span>
+                <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", fontFamily: "'Saira Condensed', sans-serif", fontSize: 14, fontWeight: 600, letterSpacing: 1.4, textTransform: "uppercase", color: T.dim }}>
+                  <span>{resumable ? "In progress" : "Today"}</span>
+                  {homeCardSettings.today.streak && streak > 0 && <span style={{ color: T.accent }}>{streak}-day streak</span>}
+                </div>
+                <span style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 30, fontWeight: 700, lineHeight: 1, color: T.text }}>{resumable ? "Keep going" : ds === 0 ? "Trained today" : !tracks.lift ? "Ready to run" : tracks.run ? "Ready to train" : "Ready to lift"}</span>
                 <span style={{ fontSize: 14, color: T.dim, fontVariantNumeric: "tabular-nums" }}>{sub}</span>
                 {resumable ? (
                   <button onClick={onResumeWorkout} style={{ height: 52, border: "none", background: T.accent, color: T.bg, fontSize: 18, fontWeight: 700, ...BTN_HERO }}>Resume workout</button>
@@ -1222,6 +1221,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
                 {lockedTs != null && (() => {
                   const volPoint = dailyVolume.find((d) => d.ts === lockedTs);
                   const weightPoint = weightHistory.find((d) => d.ts === lockedTs);
+                  const milesPoint = mileageData.find((d) => d.ts === lockedTs);
                   const timePoint = workoutTimeData.find((d) => d.ts === lockedTs);
                   return (
                     <div style={{ background: T.surface2, border: `1px solid ${T.accent}`, borderRadius: 12, padding: 12, marginBottom: 16 }}>
@@ -1232,6 +1232,12 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
                         <button onClick={() => setLockedTs(null)} aria-label="Clear selected day" style={{ background: "none", border: "none", color: T.dim, padding: 2, display: "flex" }}><IconX size={13} /></button>
                       </div>
                       <div style={{ display: "flex", gap: 8 }}>
+                        {tracks.run && (
+                          <div style={{ flex: 1, textAlign: "center", borderRight: `1px solid ${T.line}` }}>
+                            <div style={{ fontSize: 15, fontWeight: 700, color: T.accent }}>{milesPoint ? exactMiles(milesPoint.miles) : "—"}</div>
+                            <div style={{ fontSize: 10, color: T.dim, textTransform: "uppercase", letterSpacing: 0.5 }}>Miles</div>
+                          </div>
+                        )}
                         <div style={{ flex: 1, textAlign: "center" }}>
                           <div style={{ fontSize: 15, fontWeight: 700, color: T.accent }}>{volPoint ? volPoint.volume.toLocaleString() : "—"}</div>
                           <div style={{ fontSize: 10, color: T.dim, textTransform: "uppercase", letterSpacing: 0.5 }}>Volume{volPoint ? ` (${units})` : ""}</div>
@@ -1251,16 +1257,19 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
                 })()}
 
                 {isDesktop && programRow && <div style={{ marginBottom: 16 }}>{programRow}</div>}
-                {!tracks.lift && trainingData?.me.runs.length > 0 && (
-                  <div style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 12, padding: "12px 14px", marginBottom: 16 }}>
-                    <div style={{ marginBottom: 8, fontSize: 15, fontWeight: 700, color: T.text }}>Weekly miles</div>
-                    <MilesChart today={trainingData.today} people={[{ id: "me", color: T.accent, weekMiles: progressFor(trainingData.me, trainingData.today).weekMiles }]} />
-                  </div>
-                )}
-                {homeCards.filter((c) => c.enabled && (tracks.lift || c.id === "trends" || c.id === "calendar")).map((c) => {
+                {homeCards.filter((c) => c.enabled && (tracks.lift || ["program", "trends", "calendar"].includes(c.id))).map((c) => {
                   // With lifting off, Trends keeps only bodyweight.
                   const cs = c.id === "trends" && !tracks.lift ? { ...homeCardSettings.trends, volume: false, workoutTime: false } : homeCardSettings[c.id];
                   switch (c.id) {
+                    case "program":
+                      return trainingData && (
+                        <ProgramCard
+                          key="program" data={trainingData} showPeople={cs.people}
+                          onOpen={(id) => { setOpenProgram(id || null); setTab("program"); }}
+                          onStartLift={startPlannedLift}
+                          onLogRun={(session) => setRunDraft({ date: trainingData.today, session, run: null })}
+                        />
+                      );
                     case "today": {
                       if (!cs.lastWorkout && !cs.trainingLoad && !cs.streak) return null;
                       const load = cs.trainingLoad ? trainingLoadSummary : null;
@@ -1378,8 +1387,26 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
                         />
                       ) },
                       ].filter(Boolean);
-                      if (charts.length === 0) return null;
-                      if (cs.layout === "separate" || charts.length === 1) return <div key="trends">{charts.map((ch) => ch.el)}</div>;
+                      const mileage = tracks.run && cs.mileage && (
+                        <HomeChartCard
+                          title="Mileage"
+                          data={mileageData}
+                          dataKey="miles"
+                          color={T.accent}
+                          range={mileageRange}
+                          onRangeChange={setMileageRange}
+                          tooltipLabel="Mileage"
+                          valueFormatter={(v) => `${exactMiles(v)} mi`}
+                          emptyMessage="No runs in this range yet."
+                          lockedTs={lockedTs}
+                          onLock={setLockedTs}
+                        />
+                      );
+                      if (charts.length === 0) return mileage ? <div key="trends">{mileage}</div> : null;
+                      if (cs.layout === "separate" || charts.length === 1) {
+                        const [first, ...rest] = charts;
+                        return first.key === "volume" ? <div key="trends">{first.el}{mileage}{rest.map((ch) => ch.el)}</div> : <div key="trends">{mileage}{charts.map((ch) => ch.el)}</div>;
+                      }
                       const active = charts.find((ch) => ch.key === trendsTab) || charts[0];
                       return (
                         <div key="trends">
@@ -1389,6 +1416,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
                             ))}
                           </div>
                           {active.el}
+                          {mileage}
                         </div>
                       );
                     }
@@ -1429,23 +1457,17 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
                           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
                             {monthGrid.map((cell, i) => {
                               if (!cell) return <div key={i} />;
-                              const hasWorkout = cell.volume > 0;
+                              const { workouts, runs } = onDay(cell.date);
+                              const hasWorkout = workouts.length > 0;
                               const isForecast = !hasWorkout && programForecastDates.has(cell.date);
-                              const dayRun = trainingData?.me.runs.find((x) => x.date === cell.date);
-                              const clickable = cell.volume > 0 || !!dayRun;
+                              const dayRun = runs.length > 0;
+                              const clickable = hasWorkout || dayRun;
                               return (
                                 <button
                                   key={i}
-                                  onClick={() => (cell.volume > 0 ? handleDayClick(cell.date) : dayRun && setRunDraft({ date: cell.date, session: null, run: dayRun }))}
+                                  onClick={() => handleDayClick(cell.date)}
                                   disabled={!clickable}
-                                  title={
-                                    cell.volume > 0
-                                      ? `${Math.round(toDisplay(cell.volume, units)).toLocaleString()} ${units} — tap for details`
-                                      : dayRun ? "Run, tap to open"
-                                      : isForecast
-                                        ? "Planned in your program"
-                                        : undefined
-                                  }
+                                  aria-label={`${dayLabel(cell.date)}${hasWorkout && dayRun ? ", lift and run" : hasWorkout ? ", lift" : dayRun ? ", run" : isForecast ? ", planned" : ""}`}
                                   style={{ position: "relative", aspectRatio: "1", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, color: hasWorkout ? T.bg : isForecast ? T.accent : T.dim, background: hasWorkout ? T.accent : T.surface2, opacity: 1, border: cell.isToday ? `1px solid ${T.text}` : isForecast ? `1px dashed ${T.accent}` : "none", padding: 0, cursor: clickable ? "pointer" : "default", borderRadius: BTN_RADIUS }}
                                 >
                                   {cell.day}
@@ -1872,6 +1894,10 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
         </Overlay>
       )}
       {showLiftPrefs && <Preferences user={user} value={preferencesValue} onChange={handlePreferencesChange} initialScreen="training" onExit={() => setShowLiftPrefs(false)} />}
+      {dayOpen && (() => {
+        const { workouts, runs } = onDay(dayOpen);
+        return workouts.length + runs.length > 0 && <DaySheet date={dayOpen} workouts={workouts} runs={runs} units={units} onOpenWorkout={openWorkout} onOpenRun={openRun} onClose={() => setDayOpen(null)} />;
+      })()}
       {runDraft && trainingData && (
         <Overlay>
           <LogRun user={user} draft={runDraft} data={trainingData} onCancel={() => setRunDraft(null)} onDone={() => { setRunDraft(null); training.reload(); }} />
@@ -1944,7 +1970,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
         />
       )}
       {showHomeModulesEditor && (
-        <HomeModulesEditor cards={homeCards} settings={homeCardSettings} onChange={updateHomeCards} onSettingsChange={updateHomeCardSettings} onClose={() => setShowHomeModulesEditor(false)} />
+        <HomeModulesEditor tracks={tracks} cards={homeCards} settings={homeCardSettings} onChange={updateHomeCards} onSettingsChange={updateHomeCardSettings} onClose={() => setShowHomeModulesEditor(false)} />
       )}
       {showAdminRoles && <AdminRoles currentUserId={user.id} onClose={() => setShowAdminRoles(false)} />}
       {showAdminUserActivity && isRealCreator && <AdminUserActivity onClose={() => setShowAdminUserActivity(false)} />}

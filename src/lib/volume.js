@@ -279,7 +279,8 @@ export function summarizeExerciseHistory(rows) {
 // week). Exported as one function rather than duplicating
 // bucketWeightHistory/bucketDailyVolume a third time for the per-exercise
 // charts.
-export function bucketSeries(points, rangeKey, field, mode) {
+export function bucketSeries(points, rangeKey, field, mode, decimals = 0) {
+  const unit = 10 ** decimals;
   if (!points || points.length === 0) return [];
   const buckets = new Map();
   for (const p of points) {
@@ -296,7 +297,7 @@ export function bucketSeries(points, rangeKey, field, mode) {
       return {
         date,
         ts: bucketDateToTs(date, rangeKey),
-        [field]: mode === "sum" ? Math.round(b.sum) : Math.round((b.sum / b.count) * 10) / 10,
+        [field]: mode === "sum" ? Math.round(b.sum * unit) / unit : Math.round((b.sum / b.count) * 10) / 10,
       };
     })
     .sort((a, b) => a.ts - b.ts);

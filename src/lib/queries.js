@@ -4,6 +4,7 @@ import { getPrefs } from "./prefs";
 import { toDisplay } from "./weight";
 import { toLocalDateStr } from "./time";
 import { pendingSetWrites } from "./setOutbox";
+import { dayStreak } from "./streaks";
 
 // The picker's equipment filter works off one bucket per exercise
 // (Barbell/Dumbbell/Cable/Machine/Kettlebell/Bodyweight/Other), but the
@@ -102,17 +103,25 @@ export async function fetchPerformedExerciseIds(userId) {
 // Falls back to fetchPerformedExerciseIds (count 1, no dates) if the
 // nested select fails, so the picker never loses its sections.
 export async function fetchExerciseUsage(userId) {
-  const { data, error } = await supabase
-    .from("workout_exercises")
-    .select("exercise_id, workouts!inner(user_id, completed_at), sets(weight, reps, is_warmup)")
-    .eq("workouts.user_id", userId)
-    .not("workouts.completed_at", "is", null);
-  if (error) {
-    const ids = await fetchPerformedExerciseIds(userId);
-    return new Map([...ids].map((id) => [id, { count: 1, lastAt: null, lastTop: null }]));
+  // Supabase returns at most 1000 rows at a time.
+  const data = [];
+  for (;;) {
+    const { data: page, error } = await supabase
+      .from("workout_exercises")
+      .select("exercise_id, workouts!inner(user_id, completed_at), sets(weight, reps, is_warmup)")
+      .eq("workouts.user_id", userId)
+      .not("workouts.completed_at", "is", null)
+      .order("id")
+      .range(data.length, data.length + 999);
+    if (error) {
+      const ids = await fetchPerformedExerciseIds(userId);
+      return new Map([...ids].map((id) => [id, { count: 1, lastAt: null, lastTop: null }]));
+    }
+    data.push(...page);
+    if (page.length < 1000) break;
   }
   const usage = new Map();
-  for (const row of data || []) {
+  for (const row of data) {
     const at = row.workouts?.completed_at || null;
     const cur = usage.get(row.exercise_id) || { count: 0, lastAt: null, lastTop: null };
     cur.count += 1;
@@ -1367,15 +1376,24 @@ export async function saveWorkoutAsTemplate(userId, name, workoutItems, includeD
 
 // Lists templates for the picker, with an exercise count for each.
 export async function fetchTemplates(userId) {
-  const { data, error } = await supabase
+  const list = (cols) => supabase
     .from("workout_templates")
-    .select("id, name, created_at, position, template_exercises(count)")
+    .select(cols)
     .eq("user_id", userId)
     .eq("archived", false)
     .order("position", { ascending: true, nullsFirst: false })
     .order("created_at", { ascending: false });
+  const base = "id, name, created_at, position, template_exercises(count)";
+  let { data, error } = await list(`${base}, group_id, template_groups(name)`);
+  if (error) ({ data, error } = await list(base)); // before migration_084
   if (error) throw error;
-  return data.map((t) => ({ ...t, exerciseCount: t.template_exercises?.[0]?.count || 0 }));
+  return data.map((t) => ({ ...t, groupName: t.template_groups?.name || null, exerciseCount: t.template_exercises?.[0]?.count || 0 }));
+}
+
+// False for a template that belongs to someone you share a program with.
+export async function ownsTemplate(userId, templateId) {
+  const { data } = await supabase.from("workout_templates").select("user_id").eq("id", templateId).maybeSingle();
+  return !data || data.user_id === userId;
 }
 
 // Archived templates, for the "Archived Templates" screen.
@@ -1669,39 +1687,25 @@ export async function fetchWorkoutHistory(userId, sinceISO) {
   return data;
 }
 
-// Computes the current day-streak of completed workouts. A single missed
+// Computes the current day-streak of lifts and runs. A single missed
 // day (a rest day) doesn't break the streak — e.g. Mon + Wed still counts
 // as a 2-day streak. Missing two consecutive days resets it to 0. This
 // applies both to the gap since the most recent workout and to gaps
-// between earlier sessions in the streak.
+// between earlier sessions in the streak. The rule lives in streaks.js.
 export async function fetchStreak(userId) {
-  const { data, error } = await supabase
-    .from("workouts")
-    .select("completed_at")
-    .eq("user_id", userId)
-    .not("completed_at", "is", null)
-    .order("completed_at", { ascending: false });
+  const [{ data, error }, runs] = await Promise.all([
+    supabase.from("workouts").select("completed_at").eq("user_id", userId)
+      .not("completed_at", "is", null).order("completed_at", { ascending: false }),
+    fetchRunDates(userId),
+  ]);
   if (error) throw error;
-
-  const days = [...new Set(data.map((w) => toLocalDateStr(w.completed_at)))].sort().reverse();
-  if (days.length === 0) return 0;
-
-  const dayMs = 1000 * 60 * 60 * 24;
-  const toDate = (s) => new Date(`${s}T00:00:00`);
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-
-  // More than one full rest day since the last session (2+ days missed)
-  // kills the streak entirely.
-  const gapFromToday = Math.round((today - toDate(days[0])) / dayMs);
-  if (gapFromToday > 2) return 0;
-
-  let streak = 1;
-  for (let i = 1; i < days.length; i++) {
-    const gap = Math.round((toDate(days[i - 1]) - toDate(days[i])) / dayMs);
-    if (gap <= 2) streak++; // 1-day gap = one rest day, streak continues
-    else break;
-  }
-  return streak;
+  return dayStreak([...data.map((w) => toLocalDateStr(w.completed_at)), ...runs], toLocalDateStr(new Date()));
+}
+// Days with a run, newest first. Empty if runs can't be read, so a streak
+// still counts the lifts.
+export async function fetchRunDates(userId) {
+  const { data } = await supabase.from("runs").select("date").eq("user_id", userId).order("date", { ascending: false });
+  return (data || []).map((r) => r.date);
 }
 
 // Returns the set of exercise IDs the user has starred as favorites.
@@ -1746,7 +1750,7 @@ export async function resetAllUserData(userId) {
 
   // Program data (migration_080). Runs go before shoes; weeks go with
   // their program. A table that doesn't exist yet has nothing to clear.
-  for (const table of ["runs", "shoes", "run_settings", "program_checks", "programs"]) {
+  for (const table of ["runs", "shoes", "run_settings", "program_checks", "programs", "template_groups"]) {
     const { error: programErr } = await supabase.from(table).delete().eq("user_id", userId);
     if (programErr && programErr.code !== "PGRST205" && programErr.code !== "42P01") throw programErr;
   }

@@ -8,7 +8,7 @@ import { respondToInvite, setCheck } from "./api";
 import { dayLabel, daysBetween } from "./plan";
 import WeekTab from "./WeekTab";
 import ProgressTab from "./ProgressTab";
-import EditWeek from "./EditWeek";
+import EditProgram from "./EditProgram";
 import People from "./People";
 import { T, TINT, Header, Overlay, ErrorNote, hero, outline, quiet, condensed, display } from "./ui";
 
@@ -16,14 +16,15 @@ const LAST = "dl_program";
 const lastOpen = () => { try { return localStorage.getItem(LAST); } catch { return null; } };
 const remember = (id) => { try { localStorage.setItem(LAST, id); } catch { /* private mode */ } };
 
-// Program: weeks of lifts and runs you write yourself. You can have several
+// Program: a plan of lifts and runs you write yourself, week by week up to
+// a date or one week that repeats. You can have several
 // going at once, each with its own goal and people.
-export default function ProgramScreen({ user, training, tracks, onStartLift, onLogRun, onOpenFriends }) {
+export default function ProgramScreen({ user, training, openId, tracks, onStartLift, onLogRun, onOpenFriends }) {
   const { data, error: loadError, reload } = training;
   const [actionError, setActionError] = useState(null);
   const error = actionError || loadError;
   const [tab, setTab] = useState("week");
-  const [pickedId, setPickedId] = useState(lastOpen);
+  const [pickedId, setPickedId] = useState(() => openId || lastOpen());
   const [sheet, setSheet] = useState(null); // null | "new" | "edit" | "people"
   const [busy, setBusy] = useState(false);
   useBackLayer(sheet ? 1 : 0, () => setSheet(null), 20);
@@ -62,7 +63,7 @@ export default function ProgramScreen({ user, training, tracks, onStartLift, onL
     <>
       <Header title="PROGRAM">
         {program && <button onClick={() => setSheet("new")} style={{ ...quiet, display: "flex", alignItems: "center", gap: 5 }}><IconPlus size={14} /> New</button>}
-        {program && <button onClick={() => setSheet("edit")} style={{ ...quiet, color: T.accent }}>Edit week</button>}
+        {program && <button onClick={() => setSheet("edit")} style={{ ...quiet, color: T.accent }}>Edit</button>}
       </Header>
 
       {programs.length > 1 && (
@@ -80,7 +81,7 @@ export default function ProgramScreen({ user, training, tracks, onStartLift, onL
           {data.invites.map((inv) => (
             <div key={inv.program_id} style={{ padding: 12, border: `1px solid ${T.accentDeep}`, borderRadius: 12, background: T.surface }}>
               <div style={{ fontSize: 15, fontWeight: 600 }}>{displayName(inv.from)} added you to {inv.name || "their program"}</div>
-              <div style={{ margin: "2px 0 10px", fontSize: 13, lineHeight: 1.4, color: T.soft }}>You start with a copy of their week and can change yours. Everyone in it sees each other's week, runs (with heart rate, zones and notes) and finished lifts.</div>
+              <div style={{ margin: "2px 0 10px", fontSize: 13, lineHeight: 1.4, color: T.soft }}>You'll share one plan: anyone in it can change it, and you each tick off your own. Everyone sees each other's runs (with heart rate, zones and notes) and finished lifts.</div>
               <div style={{ display: "flex", gap: 8 }}>
                 <button disabled={busy} onClick={() => run(() => respondToInvite(inv.program_id, false))} style={{ ...outline, flex: 1 }}>No thanks</button>
                 <button disabled={busy} onClick={() => run(async () => { await respondToInvite(inv.program_id, true); pick(inv.program_id); })} style={{ ...outline, flex: 1, border: "none", background: T.accent, color: T.bg }}>Join</button>
@@ -92,9 +93,9 @@ export default function ProgramScreen({ user, training, tracks, onStartLift, onL
 
       {!program ? (
         <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24, textAlign: "center" }}>
-          <div style={{ fontFamily: condensed, fontSize: 22, fontWeight: 700 }}>Plan your week once</div>
-          <div style={{ margin: "6px 0 20px", maxWidth: 280, fontSize: 14, lineHeight: 1.45, color: T.soft }}>Add what you want to do on each day. It repeats, and ticks off as you log. You can add friends once it's made.</div>
-          <button onClick={() => setSheet("new")} style={{ ...hero, maxWidth: 280 }}>Set up my week</button>
+          <div style={{ fontFamily: condensed, fontSize: 22, fontWeight: 700 }}>Plan it once</div>
+          <div style={{ margin: "6px 0 20px", maxWidth: 280, fontSize: 14, lineHeight: 1.45, color: T.soft }}>Set a typical week and a race date, and every week up to it fills in. It ticks off as you log. Add a friend and you share the same plan.</div>
+          <button onClick={() => setSheet("new")} style={{ ...hero, maxWidth: 280 }}>Set up my program</button>
         </div>
       ) : (
         <>
@@ -114,14 +115,14 @@ export default function ProgramScreen({ user, training, tracks, onStartLift, onL
             </button>
           </div>
           {tab === "week"
-            ? <WeekTab key={program.id} program={program} today={today} tracks={tracks} busy={busy} onOpen={openSession} onStartLift={onStartLift} onLogRun={(date) => onLogRun({ date, session: null, run: null })} />
+            ? <WeekTab key={program.id} program={program} today={today} shoes={data.shoes} tracks={tracks} busy={busy} onOpen={openSession} onStartLift={onStartLift} onLogRun={(date) => onLogRun({ date, session: null, run: null })} />
             : <ProgressTab key={program.id} program={program} today={today} shoes={data.shoes} tracks={tracks} daysOut={daysOut} />}
         </>
       )}
 
       {(sheet === "new" || (sheet === "edit" && program)) && (
         <Overlay>
-          <EditWeek user={user} program={sheet === "edit" ? program : null} today={today} tracks={tracks} onCancel={() => setSheet(null)} onDone={(id) => { setSheet(null); if (id) { pick(id); if (sheet === "new") setTab("week"); } reload(); }} />
+          <EditProgram user={user} program={sheet === "edit" ? program : null} data={data} tracks={tracks} onCancel={() => setSheet(null)} onDone={(id) => { setSheet(null); if (id) { pick(id); if (sheet === "new") setTab("week"); } reload(); }} />
         </Overlay>
       )}
       {sheet === "people" && program && <Overlay><People user={user} program={program} reload={reload} onClose={() => setSheet(null)} onOpenFriends={() => { setSheet(null); onOpenFriends(); }} /></Overlay>}

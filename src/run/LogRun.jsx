@@ -1,12 +1,9 @@
 import { useState } from "react";
 import { deleteRun, saveRun } from "../program/api";
-import { RUN_TYPES, SURFACES, dayLabel, formatPace, runVsLift, sessionLabel, zoneOf } from "../program/plan";
+import { RUN_TYPES, SURFACES, dayLabel, defaultShoe, exactMiles, formatPace, runLabel, runVsLift, sessionLabel, suggestShoe, zoneOf } from "../program/plan";
 import { KeypadForm, NumField } from "./Keypad";
 import { T, Header, Field, Choices, ErrorNote, input, hero, outline, quiet, display } from "../program/ui";
 
-const LAST_SHOE = "dl_last_shoe";
-const lastShoe = () => { try { return localStorage.getItem(LAST_SHOE); } catch { return null; } };
-const rememberShoe = (id) => { try { localStorage.setItem(LAST_SHOE, id); } catch { /* private mode */ } };
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const big = { height: 56, fontFamily: display, fontSize: 24, fontWeight: 700 };
@@ -27,7 +24,11 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
   const [hr, setHr] = useState(run?.avg_hr ? String(run.avg_hr) : "");
   const [climb, setClimb] = useState(run?.elevation_ft != null ? String(run.elevation_ft) : "");
   const [surface, setSurface] = useState(run?.surface || "pavement");
-  const [shoe, setShoe] = useState(run ? run.shoe_id || "" : shoes.some((s) => s.id === lastShoe()) ? lastShoe() : "");
+  // Shoes follow the run type until a pair is picked by hand. A saved run
+  // keeps what it was saved with.
+  const [pickedShoe, setPickedShoe] = useState(run ? run.shoe_id || "" : null);
+  const shoe = pickedShoe ?? (suggestShoe(data.shoes, data.me.runs, type)?.id || "");
+  const isDefault = !!shoe && defaultShoe(data.shoes, type)?.id === shoe;
   const [notes, setNotes] = useState(run?.notes || "");
   // Start time: null means "work it out". A run logged today is assumed to
   // have just finished; for an earlier day it stays blank until typed.
@@ -59,7 +60,6 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
         ...(run ? { id: run.id } : {}), date, run_type: type, surface, distance_mi: Math.round(mi * 100) / 100, duration_sec: total,
         avg_hr: num(hr), elevation_ft: num(climb), shoe_id: shoe || null, started_at: startedAt, notes: notes.trim(),
       });
-      if (shoe) rememberShoe(shoe);
       onDone();
     } catch (e) { setError(e.message); setSaving(false); }
   }
@@ -112,10 +112,11 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
           {vsLift && <div style={{ minHeight: 44, display: "flex", alignItems: "center", fontSize: 13.5, lineHeight: 1.35, color: T.label }}>{vsLift.text}</div>}
         </div>
         <Field label={shoes.length ? "Shoes" : "Shoes (add a pair on the Run screen)"}>
-          <select value={shoe} onChange={(e) => setShoe(e.target.value)} disabled={!shoes.length} style={input}>
+          <select value={shoe} onChange={(e) => setPickedShoe(e.target.value)} disabled={!shoes.length} style={input}>
             <option value="">None</option>
-            {shoes.map((s) => <option key={s.id} value={s.id}>{s.name}{s.color ? ` (${s.color})` : ""}, {Math.round(s.total_mi)} mi</option>)}
+            {[...shoes].sort((a, b) => (a.in_rotation === false) - (b.in_rotation === false)).map((s) => <option key={s.id} value={s.id}>{s.name}{s.color ? ` (${s.color})` : ""}, {exactMiles(s.total_mi)} mi</option>)}
           </select>
+          {isDefault && <span style={{ display: "block", marginTop: 4 }}>Your default for {runLabel(type).toLowerCase()} runs</span>}
         </Field>
         <Field label="Notes"><input value={notes} maxLength={500} onChange={(e) => { setNotes(e.target.value); setError(null); }} placeholder="How did it feel?" style={input} /></Field>
         {run && (confirming

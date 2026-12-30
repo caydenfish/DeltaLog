@@ -43,7 +43,7 @@ export default function People({ user, program, reload, onClose, onOpenFriends }
                 <div style={row}>
                   <Avatar person={m} />
                   <span style={name}>{self ? "You" : displayName(m)}
-                    <span style={{ display: "block", fontSize: 13, fontWeight: 400, color: T.soft }}>{m.status === "invited" ? "Invited. They accept in Program" : m.user_id === program.owner_id ? "Made this program" : "Joined"}</span>
+                    <span style={{ display: "block", fontSize: 13, fontWeight: 400, color: T.soft }}>{m.status === "invited" ? "Invited. They accept in Program" : m.user_id === program.owner_id ? "Made this program" : m.own_plan ? "On a separate plan" : "Follows the shared plan"}</span>
                   </span>
                   {canRemove && confirming !== m.user_id && (
                     <button disabled={busy} onClick={() => (m.status === "invited" ? act(() => removeFromProgram(program.id, m.user_id)) : setConfirming(m.user_id))} style={{ ...quiet, paddingRight: 0 }}>{m.status === "invited" ? "Cancel" : "Remove"}</button>
@@ -62,7 +62,7 @@ export default function People({ user, program, reload, onClose, onOpenFriends }
         {program.isOwner ? (
           <section>
             <h2 style={section}>Add a friend</h2>
-            <p style={{ margin: "4px 0 6px", fontSize: 13.5, lineHeight: 1.45, color: T.soft }}>They start with a copy of your week and can change their own. Everyone in the program sees each other's week, runs (with heart rate, zones and notes) and finished lifts.</p>
+            <p style={{ margin: "4px 0 6px", fontSize: 13.5, lineHeight: 1.45, color: T.soft }}>You share one plan. Either of you can change it, and you each tick off your own. Everyone sees each other's runs (with heart rate, zones and notes), finished lifts and any templates in the plan.</p>
             {friends === null && <div style={{ fontSize: 14, color: T.soft }}>Loading friends…</div>}
             {available.map((f) => (
               <div key={f.user_id} style={row}>
@@ -74,7 +74,7 @@ export default function People({ user, program, reload, onClose, onOpenFriends }
             {friends && available.length === 0 && <div style={{ margin: "6px 0 10px", fontSize: 14, color: T.soft }}>{friends.length ? "All your friends are already here." : "You haven't added any friends yet."}</div>}
             {friends && <button onClick={onOpenFriends} style={{ ...outline, width: "100%", marginTop: 12 }}>Find someone new</button>}
           </section>
-        ) : <div style={{ fontSize: 13.5, lineHeight: 1.45, color: T.soft }}>Only the person who made this program can add people. To leave it, open Edit week.</div>}
+        ) : <div style={{ fontSize: 13.5, lineHeight: 1.45, color: T.soft }}>Only the person who made this program can add people. To leave it, open Edit.</div>}
       </div>
     </>
   );

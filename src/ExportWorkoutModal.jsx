@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import html2canvas from "html2canvas";
 import { IconX, IconCheck, IconShare, IconDownload, IconRefresh } from "./Icons";
 import { getPrefs, setPref } from "./lib/prefs";
-import { fetchWorkoutHistory } from "./lib/queries";
+import { fetchRunDates, fetchWorkoutHistory } from "./lib/queries";
 import { buildExportStats, autoTitle } from "./lib/exportStats";
 import { ExportFrame, LAYOUTS, FORMATS, ACCENTS, W, heightFor, photoBoxFor } from "./exportLayouts";
 import { themed } from "./lib/theme";
@@ -67,6 +67,8 @@ export default function ExportWorkoutModal({ data, onClose, userId, history: his
   const defaultTitle = useMemo(() => autoTitle(data.exercises), [data.exercises]);
   const [title, setTitle] = useState("");
   const [history, setHistory] = useState(historyProp || null);
+  const [runDates, setRunDates] = useState([]); // runs count toward the streak
+  useEffect(() => { if (userId) fetchRunDates(userId).then(setRunDates).catch(() => {}); }, [userId]);
   const [saving, setSaving] = useState(null); // "save" | "share" | null
   const [saveError, setSaveError] = useState(null);
   const [rawPhotoImg, setRawPhotoImg] = useState(null);
@@ -85,7 +87,7 @@ export default function ExportWorkoutModal({ data, onClose, userId, history: his
     return () => { cancelled = true; };
   }, [historyProp, userId]);
 
-  const stats = useMemo(() => (history ? buildExportStats({ data, history }) : null), [data, history]);
+  const stats = useMemo(() => (history ? buildExportStats({ data, history, runDates }) : null), [data, history, runDates]);
 
   // Photo step 1: fetch and downscale once per underlying photo. Keyed on
   // the URL path, not the signed URL, since the private bucket re-signs

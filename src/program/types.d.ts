@@ -25,7 +25,7 @@ export interface Run {
 }
 /** Lowest first. The first starts at 0 and the last ends at 250, meaning no limit. easy_zone is 1-based */
 export interface RunSettings { user_id: string; hr_zones: { low: number; high: number }[]; easy_zone: number }
-export interface Shoe { id: string; user_id: string; name: string; brand: string | null; model: string | null; color: string | null; notes: string; starting_mi: number; retire_at_mi: number; retired_at: string | null; readonly total_mi: number }
+export interface Shoe { id: string; user_id: string; name: string; brand: string | null; model: string | null; color: string | null; notes: string; starting_mi: number; retire_at_mi: number; retired_at: string | null; default_for: RunType[]; in_rotation: boolean; readonly total_mi: number }
 
 /** From program_lift_summary() */
 export interface LiftSummary {

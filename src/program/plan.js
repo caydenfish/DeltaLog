@@ -25,7 +25,10 @@ export function daysBetween(a, b) { return Math.round((parse(b) - parse(a)) / 86
 export function dayLabel(day, opts = { month: "short", day: "numeric" }) { return parse(day).toLocaleDateString(undefined, opts); }
 
 // ── Formatting ──────────────────────────────────────────────────────────
-export const miles = (n) => String(Math.round((Number(n) || 0) * 10) / 10);
+// Distances are kept to 0.01 mi. Plans drop trailing zeros (3 mi); logged
+// miles always show both decimals (3.00 mi).
+export const miles = (n) => String(Math.round((Number(n) || 0) * 100) / 100);
+export const exactMiles = (n) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export function formatPace(secPerMi) {
   if (!(secPerMi > 0) || !Number.isFinite(secPerMi)) return "–";
   const s = Math.round(secPerMi);
@@ -51,7 +54,8 @@ export function focusOf(name, groups = []) {
 
 // ── Which plan applies to a week ────────────────────────────────────────
 // `weeks` are the saved versions; the newest one starting on or before
-// that Monday wins, so editing the week never rewrites past weeks.
+// that Monday wins, so editing never rewrites past weeks. A program with a
+// date has a version for every week up to it, and nothing after it.
 export function sessionsForWeek(weeks, monday) {
   const v = (weeks || []).filter((w) => w.starts_on <= monday).sort((a, b) => (a.starts_on < b.starts_on ? 1 : -1))[0];
   return v && Array.isArray(v.sessions) ? v.sessions.filter((s) => s && s.id && s.dow >= 1 && s.dow <= 7) : [];
@@ -83,7 +87,7 @@ const sameKindOfLift = (s, l) => {
 // Anything can also be ticked by hand.
 // Leftovers are listed as extras and don't count toward the plan.
 export function resolveWeek(person, monday, today) {
-  const plan = sessionsForWeek(person.weeks, monday);
+  const plan = sessionsUntil({ starts_on: monday, sessions: sessionsForWeek(person.weeks, monday) }, person.program?.goal_date);
   const since = person.program ? toLocalDateStr(person.program.created_at) : today;
   const weekEnd = addDays(monday, 6);
   const inWeek = (x) => x.date >= monday && x.date <= weekEnd;
@@ -131,6 +135,104 @@ export function resolveWeek(person, monday, today) {
     milesDone: person.runs.filter(inWeek).reduce((n, r) => n + Number(r.distance_mi), 0),
     milesPlanned: plan.filter((s) => s.kind === "run").reduce((n, s) => n + (Number(s.distance_mi) || 0), 0),
   };
+}
+
+// Which week of the plan this is, and how many there are up to its date.
+export function weekNumber(weeks, monday, goalDate) {
+  const first = (weeks || []).map((w) => w.starts_on).sort()[0];
+  if (!first || !goalDate || monday < first || monday > goalDate) return null;
+  return { n: daysBetween(first, monday) / 7 + 1, of: daysBetween(first, mondayOf(goalDate)) / 7 + 1 };
+}
+
+// ── Writing a plan ──────────────────────────────────────────────────────
+export const MAX_WEEKS = 78;
+// Every week from one Monday to the goal date, each with its own sessions.
+// No date means a single week that repeats.
+export function planWeeks(rows, from, goalDate) {
+  const n = goalDate && goalDate >= from ? Math.min(MAX_WEEKS, daysBetween(from, mondayOf(goalDate)) / 7 + 1) : 1;
+  return Array.from({ length: n }, (_, i) => addDays(from, i * 7)).map((starts_on) => ({ starts_on, sessions: sessionsForWeek(rows, starts_on) }));
+}
+export const sessionsUntil = (week, goalDate) => (goalDate ? week.sessions.filter((s) => addDays(week.starts_on, s.dow - 1) <= goalDate) : week.sessions);
+
+// Carries an edit made in one week into another: only what was changed, so
+// moving a run to Friday keeps each week's own distance.
+export function applyChange(sessions, before, after) {
+  const gone = new Set(before.filter((b) => !after.some((a) => a.id === b.id)).map((b) => b.id));
+  const out = sessions.filter((s) => !gone.has(s.id)).map((s) => {
+    const b = before.find((x) => x.id === s.id), a = after.find((x) => x.id === s.id);
+    if (!a || !b) return s;
+    const next = { ...s };
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (JSON.stringify(a[k]) === JSON.stringify(b[k])) continue;
+      if (a[k] === undefined) delete next[k]; else next[k] = a[k];
+    }
+    return next;
+  });
+  return [...out, ...after.filter((a) => !before.some((b) => b.id === a.id) && !out.some((s) => s.id === a.id))];
+}
+
+const longRun = (sessions) => sessions.find((s) => s.kind === "run" && s.run_type === "long" && s.distance_mi > 0);
+const tenth = (n) => Math.max(0.1, Math.round(n * 10) / 10);
+export const EASE = 0.75;
+const TAPER = { 0: [], 1: [0.5], 2: [0.6, 0.45], 3: [0.75, 0.6, 0.45] };
+
+// Grows the long run from the first week's distance to `peak` by the same
+// percentage each step, which keeps the biggest jump as small as it can be.
+// Every `ease`th week drops all runs by a quarter, and the last `taper`
+// weeks cut them by about half (Bosquet et al. 2007: two weeks, 41 to 60%
+// less volume, same intensity). Lifts and run types aren't touched.
+export function buildUp(weeks, { peak, ease, taper }) {
+  const base = weeks[0]?.sessions || [];
+  const long = longRun(base);
+  const climb = weeks.length - taper;
+  if (!long || climb < 2 || !(peak > 0)) return null;
+  const isEase = (i) => ease > 0 && i > 0 && (i + 1) % ease === 0 && i < climb - 1;
+  const steps = Array.from({ length: climb }, (_, i) => i).filter((i) => !isEase(i)).length - 1;
+  const growth = (peak / long.distance_mi) ** (1 / steps);
+  let step = -1;
+  const out = weeks.map((w, i) => {
+    const last = taper > 0 && i === weeks.length - 1;
+    const scale = i >= climb ? TAPER[taper][i - climb] : isEase(i) ? EASE : 1;
+    if (i < climb && !isEase(i)) step += 1;
+    const target = i >= climb ? peak * scale : i === climb - 1 ? peak : long.distance_mi * growth ** step * scale;
+    const sessions = w.sessions.some((s) => s.id === long.id) || last ? w.sessions : [...w.sessions, long];
+    return {
+      ...w,
+      sessions: sessions.filter((s) => !(last && s.id === long.id)).map((s) => {
+        if (s.kind !== "run" || !s.distance_mi) return s;
+        if (s.id === long.id) return { ...s, distance_mi: i === 0 ? long.distance_mi : i === climb - 1 ? peak : tenth(target) };
+        const from = base.find((b) => b.id === s.id)?.distance_mi ?? s.distance_mi;
+        return { ...s, distance_mi: scale === 1 ? from : tenth(from * scale) };
+      }),
+    };
+  });
+  return { weeks: out, growth: Math.round((growth - 1) * 100) };
+}
+
+// How far each week's longest run goes past anything in the 4 weeks before
+// it, in percent; 0 when that's 10% or less. A 2025 study of 5,205 runners
+// (Frandsen et al., Br J Sports Med) tied injuries to single runs over 10%
+// longer than any in the past 30 days. `recent` is your longest logged run
+// in that time, for the first weeks.
+export function longRunJumps(weeks, goalDate, recent = 0) {
+  const longest = weeks.map((w) => Math.max(0, ...sessionsUntil(w, goalDate).filter((s) => s.kind === "run").map((s) => Number(s.distance_mi) || 0)));
+  return longest.map((mi, i) => {
+    const before = Math.max(i < 4 ? recent : 0, ...longest.slice(Math.max(0, i - 4), i));
+    return before > 0 && mi / before > 1.105 ? Math.round((mi / before - 1) * 100) : 0;
+  });
+}
+
+// ── Shoes ───────────────────────────────────────────────────────────────
+const wearable = (shoes) => shoes.filter((s) => !s.retired_at && s.in_rotation !== false);
+export const defaultShoe = (shoes, runType) => wearable(shoes).find((s) => (s.default_for || []).includes(runType)) || null;
+// What to preselect for a run: the default for that type, else the pair
+// last worn for it, else the pair last worn at all.
+export function suggestShoe(shoes, runs, runType) {
+  const set = defaultShoe(shoes, runType);
+  if (set) return set;
+  const worn = runs.filter((r) => wearable(shoes).some((s) => s.id === r.shoe_id)).sort((a, b) => (a.date < b.date ? 1 : -1));
+  const id = (worn.find((r) => r.run_type === runType) || worn[0])?.shoe_id;
+  return shoes.find((s) => s.id === id) || null;
 }
 
 // ── Run vs lift, worked out from the logged times ───────────────────────
@@ -188,7 +290,7 @@ export function onlyTracked(person, tracks) {
 // `basis` says how well supported each one is; the screen shows it.
 export function headsUp(person, today) {
   const out = [];
-  const plan = sessionsForWeek(person.weeks, mondayOf(today));
+  const plan = sessionsUntil({ starts_on: mondayOf(today), sessions: sessionsForWeek(person.weeks, mondayOf(today)) }, person.program?.goal_date);
   const on = (dow) => plan.filter((s) => s.dow === ((dow + 6) % 7) + 1);
   const has = (s, f) => (s.focus || focusOf(s.name)).includes(f);
   for (let dow = 1; dow <= 7; dow++) {

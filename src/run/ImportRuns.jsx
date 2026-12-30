@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { InlineLoading } from "../LoadingSpinner";
 import { IconChevronDown, IconChevronUp } from "../Icons";
 import { importRuns, undoImport } from "../program/api";
-import { dayLabel, formatPace, miles } from "../program/plan";
+import { dayLabel, formatPace, exactMiles } from "../program/plan";
 import { readFiles, sortImport, withGarmin } from "./importRuns";
 import { StatusDot, T, Choices, ErrorNote, Header, hero, outline, quiet, section } from "../program/ui";
 
@@ -15,7 +15,7 @@ const SHOWN = 8;
 const when = (d) => dayLabel(d, { month: "short", day: "numeric", year: "numeric" });
 const time = (s) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-const line = (r) => `${miles(r.distance_mi)} mi in ${time(r.duration_sec)}`;
+const line = (r) => `${exactMiles(r.distance_mi)} mi in ${time(r.duration_sec)}`;
 
 // Brings in past runs from files other apps export. Nothing is saved until
 // the person has seen what's new, what's already logged and what needs a look.
@@ -146,7 +146,7 @@ export default function ImportRuns({ user, logged, onClose, onChanged }) {
                   <h2 style={{ ...section, marginBottom: 2 }}>New runs</h2>
                   {list.map((r) => (
                     <div key={`${r.source}${r.source_id}`} style={row}>
-                      <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontWeight: 600 }}>{miles(r.distance_mi)} mi</b><span style={{ display: "block", fontSize: 13, color: T.soft }}>{when(r.date)}</span></span>
+                      <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontWeight: 600 }}>{exactMiles(r.distance_mi)} mi</b><span style={{ display: "block", fontSize: 13, color: T.soft }}>{when(r.date)}</span></span>
                       <span style={{ textAlign: "right" }}>{formatPace(r.duration_sec / r.distance_mi)} /mi<span style={{ display: "block", fontSize: 13, color: T.soft }}>{time(r.duration_sec)}{r.avg_hr ? ` · ${r.avg_hr} bpm` : ""}</span></span>
                     </div>
                   ))}
