@@ -3,15 +3,15 @@ import { dayLabel, exactMiles, formatPace, heartTarget, surfaceLabel, shoeName }
 import { raceReport } from "../program/raceReport";
 import { timeText } from "../program/raceTime";
 import { SOURCES } from "../program/sources";
+import { Notes, RunNav, RunPhoto, ShareBar } from "./RunParts";
 import { clockText } from "./TimeFields";
-import { IconShare } from "../Icons";
 import { T, Header, display, outline, quiet, section } from "../program/ui";
 
 const TONE = { good: T.greenText, watch: T.amber, plain: T.control };
 const LABELS = { flat: "Flat course", hilly: "Hilly course", downhill: "Downhill course", cool: "Cool", warm: "Warm", hot: "Hot", all_out: "All out", held_back: "Held back" };
 
 // What one race says: how it compares and what to change next time.
-export default function RaceReport({ run, data, onEdit, onShare, onClose }) {
+export default function RaceReport({ user, run, data, onOpen, onEdit, onShare, onClose }) {
   useBackLayer(1, onClose, 30);
   const { me, races, shoes, today } = data;
   const r = raceReport(run, me, races);
@@ -25,8 +25,9 @@ export default function RaceReport({ run, data, onEdit, onShare, onClose }) {
   return (
     <>
       <Header title="RACE REPORT"><button onClick={() => onEdit(run)} style={{ ...quiet, color: T.accent }}>Edit</button><button onClick={onClose} style={quiet}>Close</button></Header>
-      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "14px 16px 24px", display: "flex", flexDirection: "column", gap: 20 }}>
+      <div key={run.id} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 16px 24px", display: "flex", flexDirection: "column", gap: 20 }}>
         <div>
+          <RunNav run={run} runs={me.runs} onOpen={onOpen} />
           <div style={{ fontSize: 17, fontWeight: 700, overflowWrap: "anywhere" }}>{run.race_name || "Race"}</div>
           <div style={{ marginTop: 2, fontSize: 13, lineHeight: 1.45, color: T.soft }}>{facts}{tags.length > 0 && <span style={{ display: "block" }}>{tags.join(" · ")}</span>}</div>
           <div style={{ marginTop: 10, display: "flex", alignItems: "baseline", gap: 14 }}>
@@ -35,7 +36,6 @@ export default function RaceReport({ run, data, onEdit, onShare, onClose }) {
           </div>
           {r.record && <Line good={r.record.by > 0}>{r.record.by > 0 ? `Your best ${r.record.label} by ${diff(r.record.by)}` : `${diff(r.record.by)} off your best ${r.record.label}, ${dayLabel(r.record.past.date, { month: "short", year: "numeric" })}`}</Line>}
           {r.goal && <Line good={r.goal.by >= 0}>{r.goal.by >= 0 ? `Beat your ${timeText(r.goal.sec)} goal by ${diff(r.goal.by)}` : `${diff(r.goal.by)} over your ${timeText(r.goal.sec)} goal`}</Line>}
-          <button onClick={onShare} style={{ ...outline, width: "100%", marginTop: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 7 }}><IconShare size={16} />Share as an image</button>
         </div>
         <section>
           <h2 style={{ ...section, marginBottom: 6 }}>What stands out</h2>
@@ -61,7 +61,10 @@ export default function RaceReport({ run, data, onEdit, onShare, onClose }) {
         )}
         {r.easyUntil >= today && <div style={{ fontSize: 13.5, lineHeight: 1.5, color: T.label }}><b style={{ color: T.text }}>Keep it easy through {dayLabel(r.easyUntil)}.</b> About a day per mile raced{easyLimit ? `, at ${easyLimit.replace(/^Zone/, "zone")}` : ""}. That's coaching practice, so go by how your legs feel.</div>}
         <button onClick={() => onEdit(run)} style={{ ...outline, width: "100%", flexShrink: 0 }}>{info.half_sec ? "Edit race" : "Add halfway time or details"}</button>
+        <Notes>{run.notes}</Notes>
+        <RunPhoto user={user} run={run} />
       </div>
+      <ShareBar onShare={onShare} />
     </>
   );
 }

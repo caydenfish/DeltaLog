@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { createPortal } from "react-dom";
 import ExportSheet from "../ExportSheet";
 import { InlineLoading } from "../LoadingSpinner";
@@ -6,9 +6,9 @@ import { useBackLayer } from "../lib/backNav";
 import { dayLabel } from "../program/plan";
 import { ErrorNote, T } from "../program/ui";
 import PhotoPick from "./PhotoPick";
-import { deleteRunPhotos, loadRunPhoto, saveRunPhoto } from "./photo";
 import { programFor, programStory, runStory } from "./story";
 import { layoutsFor, photoBox } from "./storyLayouts";
+import useRunPhoto from "./useRunPhoto";
 
 const INCLUDE = [
   { key: "date", pref: "showDate", label: "Date" },
@@ -30,37 +30,12 @@ export default function ShareRun({ user, data, run: opened, programId, onClose }
   const { me, programs, today } = data;
   const run = opened || [...me.runs].sort((a, b) => (a.date < b.date ? 1 : -1))[0] || null;
   const program = programId ? programs.find((p) => p.id === programId) : programFor(run, programs);
-  const [photo, setPhoto] = useState(undefined); // undefined = still looking
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const id = run?.id;
-
-  useEffect(() => {
-    if (!id) { setPhoto(null); return; }
-    let left = false;
-    loadRunPhoto(user.id, id).then((url) => { if (!left) setPhoto(url); }).catch(() => { if (!left) { setPhoto(null); setError("Couldn't check for this run's photo. You can still add one."); } });
-    return () => { left = true; };
-  }, [user.id, id]);
-
+  const { photo, busy, error, setError, add, remove } = useRunPhoto(user.id, run?.id);
   const r = useMemo(() => run && runStory(run, data), [run, data]);
   const p = useMemo(() => program && programStory(program, programId ? today : run.date), [program, programId, today, run]);
   const layouts = useMemo(() => layoutsFor(r, p), [r, p]);
   const groups = [p && { key: "program", label: "Program" }, r && { key: "run", label: "Run" }].filter(Boolean);
   const has = { date: true, time: r, pace: r, hr: r?.hr, best: r?.best, shoes: r?.shoe, program: p && r, goal: p?.goal };
-
-  async function add(blob) {
-    setBusy(true); setError(null);
-    try {
-      if (id) await saveRunPhoto(user.id, id, blob);
-      setPhoto(URL.createObjectURL(blob));
-    } catch { setError("The photo didn't upload. Check your connection and try again."); }
-    setBusy(false);
-  }
-  async function remove() {
-    setBusy(true); setError(null);
-    try { if (id) await deleteRunPhotos(user.id, [id]); setPhoto(null); } catch { setError("The photo couldn't be removed. Try again."); }
-    setBusy(false);
-  }
 
   if (photo === undefined) return createPortal(<div style={{ position: "fixed", inset: 0, zIndex: 2100, background: "rgba(10,11,13,0.85)", display: "flex", alignItems: "center", justifyContent: "center" }}><InlineLoading /></div>, document.body);
   return (

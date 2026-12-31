@@ -198,7 +198,7 @@ const SECTIONS = [
       },
       {
         term: "Images of your runs and program",
-        body: "Tap Save and share when you log a run, or open an old run and do the same. A race has the button on its report. Add a photo there or on the run itself. Program images show your run with the plan, the week or a countdown; Run images show the run alone. An older run's image shows the plan as it stood that day. To share the plan as it is today, tap the share button on the Program screen. It never includes other people in your program.",
+        body: "Tap Save and share when you log a run, or open any past run and tap Share as an image. Add a photo there or on the run itself. Program images show your run with the plan, the week or a countdown; Run images show the run alone. An older run's image shows the plan as it stood that day. To share the plan as it is today, tap the share button on the Program screen. It never includes other people in your program.",
       },
       {
         term: "Before A Plan Starts",

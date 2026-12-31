@@ -6,8 +6,8 @@ import { shrinkPhoto } from "./photo";
 const half = { ...outline, flex: 1, minWidth: 0, boxSizing: "border-box", padding: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 7, cursor: "pointer" };
 
 // Take or choose one photo. `url` is what's there now, `onPick` gets the
-// new one already shrunk.
-export default function PhotoPick({ url, busy, onPick, onRemove, onError }) {
+// new one already shrunk. `plain` leaves out the small preview.
+export default function PhotoPick({ url, plain, busy, onPick, onRemove, onError }) {
   const [reading, setReading] = useState(false);
   const wait = busy || reading;
   async function pick(e) {
@@ -34,8 +34,8 @@ export default function PhotoPick({ url, busy, onPick, onRemove, onError }) {
   }
   return (
     <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 6 }}>
-      <img src={url} alt="This run" style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 4, border: `1px solid ${T.line}` }} />
-      {chooser(wait ? "Adding…" : "Change photo", null, {}, { ...quiet, marginLeft: 6, display: "flex", alignItems: "center", cursor: "pointer" })}
+      {!plain && <img src={url} alt="This run" style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 4, border: `1px solid ${T.line}` }} />}
+      {chooser(wait ? "Adding…" : "Change photo", null, {}, { ...quiet, marginLeft: plain ? -8 : 6, display: "flex", alignItems: "center", cursor: "pointer" })}
       <button type="button" onClick={onRemove} disabled={wait} style={quiet}>Remove</button>
     </div>
   );

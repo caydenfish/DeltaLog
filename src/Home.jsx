@@ -36,6 +36,7 @@ import RunTab, { newestFirst } from "./run/RunTab";
 import RunIntro from "./run/RunIntro";
 import HrZones from "./run/HrZones";
 import RaceReport from "./run/RaceReport";
+import RunView from "./run/RunView";
 import ShareRun from "./run/ShareRun";
 import Races from "./run/Races";
 import Shoes from "./run/Shoes";
@@ -637,10 +638,10 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   const training = useTraining(user.id, tracks);
   const trainingData = training.data;
   const [runDraft, setRunDraft] = useState(null); // { date, session, run } while the run form is open
-  const [raceOpen, setRaceOpen] = useState(null); // id of the race whose report is open
+  const [runOpen, setRunOpen] = useState(null); // id of the saved run being looked at
   const [sharing, setSharing] = useState(null); // { runId } or { programId } while the image sheet is open
-  // A logged race opens its report, everything else opens the form.
-  const openRunDraft = (draft) => (draft.run && isRace(draft.run) ? setRaceOpen(draft.run.id) : setRunDraft(draft));
+  // A saved run opens to read, with Edit on it. Only a new one starts on the form.
+  const openRunDraft = (draft) => (draft.run ? setRunOpen(draft.run.id) : setRunDraft(draft));
 
   const [runPanel, setRunPanel] = useState(null); // null | "zones" | "shoes" | "import" | "runs" | "races" | "types", opened from Run or Settings
   const [showLiftPrefs, setShowLiftPrefs] = useState(false);
@@ -1914,13 +1915,26 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
         const { workouts, runs } = onDay(dayOpen);
         return workouts.length + runs.length > 0 && <DaySheet date={dayOpen} workouts={workouts} runs={runs} units={units} onOpenWorkout={openWorkout} onOpenRun={openRun} onClose={() => setDayOpen(null)} />;
       })()}
-      {raceOpen && trainingData && !runDraft && (() => {
-        const race = trainingData.me.runs.find((x) => x.id === raceOpen);
-        return race && <Overlay><RaceReport run={race} data={trainingData} onEdit={(run) => setRunDraft({ date: run.date, session: null, run })} onShare={() => setSharing({ runId: race.id })} onClose={() => setRaceOpen(null)} /></Overlay>;
+      {runOpen && trainingData && !runDraft && (() => {
+        const run = trainingData.me.runs.find((x) => x.id === runOpen);
+        const View = run && isRace(run) ? RaceReport : RunView;
+        return run && <Overlay><View user={user} run={run} data={trainingData} onOpen={setRunOpen} onEdit={(r, session = null) => setRunDraft({ date: r.date, session, run: r })} onShare={() => setSharing({ runId: run.id })} onClose={() => setRunOpen(null)} /></Overlay>;
       })()}
       {runDraft && trainingData && (
         <Overlay>
-          <LogRun user={user} draft={runDraft} data={trainingData} onCancel={() => setRunDraft(null)} onDone={(saved) => { training.reload().then(() => { setRaceOpen(saved?.race ? saved.id : null); if (saved?.share) setSharing({ runId: saved.id }); }); setRunDraft(null); }} />
+          <LogRun
+            user={user} draft={runDraft} data={trainingData}
+            onCancel={() => setRunDraft(null)}
+            onDone={(saved) => {
+              // Editing goes back to the run, deleting closes it, and a new race opens its report.
+              if (!saved) setRunOpen(null);
+              setRunDraft(null);
+              training.reload().then(() => {
+                if (saved?.race) setRunOpen(saved.id);
+                if (saved?.share) setSharing({ runId: saved.id });
+              });
+            }}
+          />
         </Overlay>
       )}
       {sharing && trainingData && !runDraft && (() => {

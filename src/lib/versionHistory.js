@@ -5,6 +5,18 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.48.0",
+    date: "2026-12-31",
+    items: [
+      "New run/RunView.jsx: every saved run that isn't a race opens here instead of the form, from Run, All runs, the calendar, the day sheet and Program. Races still open RaceReport. Home's raceOpen is now runOpen and picks the screen from the run, so changing a run to a race while editing switches it.",
+      "RunParts.jsx holds what both screens share: previous and next, notes, photo and the share bar. RaceReport gained all but the last.",
+      "story.js planFor(): the planned session a run counted as. RunView shows it, and passes it to the form on Edit.",
+      "useRunPhoto() replaces the photo handling in ShareRun, and keeps open screens in step when a photo changes in one of them.",
+      "LogRun only handles a photo and Save and share for new runs. Both live on the view once a run is saved.",
+      "No migration.",
+    ],
+  },
+  {
     version: "1.47.0",
     date: "2026-12-31",
     items: [

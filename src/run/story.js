@@ -130,6 +130,14 @@ export function programFor(run, programs) {
   const open = programs.filter((p) => p.people[0].weeks.some((w) => w.sessions?.length) && (!run || !p.goal_date || p.goal_date >= run.date));
   const soonest = [...open].sort((a, b) => (a.goal_date || "9999").localeCompare(b.goal_date || "9999"));
   if (!run) return soonest[0] || null;
-  const took = (p) => resolveWeek(p.people[0], mondayOf(run.date), run.date).days.some((d) => d.items.some((s) => !s.extra && s.run?.id === run.id));
-  return soonest.find(took) || soonest[0] || null;
+  return planFor(run, soonest, run.date)?.program || soonest[0] || null;
+}
+
+// The planned session a run counted as, with its program, or null.
+export function planFor(run, programs, asOf) {
+  for (const program of programs) {
+    const session = resolveWeek(program.people[0], mondayOf(run.date), asOf).days.flatMap((d) => d.items).find((s) => !s.extra && s.run?.id === run.id);
+    if (session) return { program, session };
+  }
+  return null;
 }

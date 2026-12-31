@@ -9,6 +9,15 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.48.0": {
+    title: "See your run first",
+    items: [
+      "Tapping a past run now opens it to read, the way workouts do. Edit is at the top.",
+      "See how it compares with your last run of the same type, what your plan asked for, your heart rate zone, shoes, notes and photo.",
+      "Move between runs with the arrows, and share any of them as an image from there.",
+      "Race reports now show your notes and photo too.",
+    ],
+  },
   "1.47.0": {
     title: "Share your runs and your program",
     items: [

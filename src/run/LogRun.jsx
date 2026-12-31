@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { IconShare } from "../Icons";
 import { deleteRun, saveRun } from "../program/api";
 import { SURFACES, dayLabel, defaultShoe, exactMiles, formatPace, heartTarget, isRace, isRaceSession, runLabel, runVsLift, sessionDetail, sessionLabel, settingsOn, shoeFullName, suggestShoe, zoneOf } from "../program/plan";
 import { KeypadForm, NumField } from "./Keypad";
 import { DISTANCES, distanceOf } from "../program/raceReport";
 import PhotoPick from "./PhotoPick";
-import { deleteRunPhotos, loadRunPhoto, saveRunPhoto } from "./photo";
+import { saveRunPhoto } from "./photo";
 import { offeredRunTypes, typeCols } from "./runTypes";
 import TimeFields, { toFields, toSeconds } from "./TimeFields";
 import { T, Header, Field, Choices, ErrorNote, input, hero, outline, quiet, display } from "../program/ui";
@@ -47,12 +47,7 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
   // have just finished; for an earlier day it stays blank until typed.
   const [openedAt] = useState(() => new Date());
   const [start, setStart] = useState(run ? (run.started_at ? clock(new Date(run.started_at)) : "") : null);
-  const [photo, setPhoto] = useState({ url: null, blob: null, had: false }); // `blob` is one not uploaded yet
-  useEffect(() => {
-    let left = false;
-    if (run) loadRunPhoto(user.id, run.id).then((url) => { if (!left && url) setPhoto((x) => (x.blob ? { ...x, had: true } : { url, blob: null, had: true })); }).catch(() => {});
-    return () => { left = true; };
-  }, [run, user.id]);
+  const [photo, setPhoto] = useState(null); // { url, blob } for a new run; a saved one has its photo on its own screen
   const [savedId, setSavedId] = useState(run?.id || null); // set once the run is in, even if its photo isn't
   const [saving, setSaving] = useState(null); // null | "save" | "share"
   const [confirming, setConfirming] = useState(false);
@@ -90,10 +85,9 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
       });
       setSavedId(id);
       try {
-        if (photo.blob) await saveRunPhoto(user.id, id, photo.blob);
-        else if (photo.had && !photo.url) await deleteRunPhotos(user.id, [id]);
+        if (photo) await saveRunPhoto(user.id, id, photo.blob);
       } catch {
-        setError(photo.blob ? "Your run is saved, but the photo didn't upload. Try again, or remove the photo." : "Your run is saved, but the photo couldn't be removed. Try again.");
+        setError("Your run is saved, but the photo didn't upload. Try again, or remove the photo.");
         return setSaving(null);
       }
       onDone({ id, race: racing, share: then === "share" });
@@ -114,7 +108,7 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
           <div style={{ flexShrink: 0, padding: "12px 16px calc(16px + env(safe-area-inset-bottom))", borderTop: `1px solid ${T.line}`, display: "flex", flexDirection: "column", gap: 10 }}>
             <ErrorNote>{error}</ErrorNote>
             <div style={{ display: "flex", gap: 8 }}>
-              <button onClick={() => save("share")} disabled={!!saving} style={{ ...outline, flexShrink: 0, height: 52, display: "flex", alignItems: "center", gap: 7, opacity: saving ? 0.5 : 1 }}><IconShare size={16} />{saving === "share" ? "Saving…" : "Save and share"}</button>
+              {!run && <button onClick={() => save("share")} disabled={!!saving} style={{ ...outline, flexShrink: 0, height: 52, display: "flex", alignItems: "center", gap: 7, opacity: saving ? 0.5 : 1 }}><IconShare size={16} />{saving === "share" ? "Saving…" : "Save and share"}</button>}
               <button onClick={() => save("save")} disabled={!!saving} style={{ ...hero, opacity: saving ? 0.5 : 1 }}>{saving === "save" ? "Saving…" : "Save run"}</button>
             </div>
           </div>
@@ -163,7 +157,7 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
           </>
         )}
         <Field label="Notes"><input value={notes} maxLength={500} onChange={(e) => { setNotes(e.target.value); setError(null); }} placeholder="How did it feel?" style={input} /></Field>
-        <Labeled text="Photo (only you can see it)"><PhotoPick url={photo.url} busy={!!saving} onPick={(blob) => { setPhoto((x) => ({ ...x, url: URL.createObjectURL(blob), blob })); }} onRemove={() => { setPhoto((x) => ({ ...x, url: null, blob: null })); setError(null); }} onError={setError} /></Labeled>
+        {!run && <Labeled text="Photo (only you can see it)"><PhotoPick url={photo?.url} busy={!!saving} onPick={(blob) => setPhoto({ url: URL.createObjectURL(blob), blob })} onRemove={() => { setPhoto(null); setError(null); }} onError={setError} /></Labeled>}
         {run && (confirming
           ? <div style={{ display: "flex", gap: 8 }}><button onClick={() => setConfirming(false)} style={{ ...outline, flex: 1 }}>Keep it</button><button onClick={remove} disabled={!!saving} style={{ ...outline, flex: 1, color: T.danger }}>Delete run</button></div>
           : <button onClick={() => setConfirming(true)} style={{ ...quiet, alignSelf: "flex-start", padding: 0, fontSize: 14 }}>Delete run</button>)}
