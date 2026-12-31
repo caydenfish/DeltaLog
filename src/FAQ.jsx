@@ -221,6 +221,14 @@ const SECTIONS = [
         body: "In the template builder, compares your planned sets for each muscle with what that kind of day needs. The target is the low end of the weekly range for your training focus, split across the times you'll do the template, and never more than about 11 per muscle in one session, because extra sets beyond that show little added growth (Remmert, 2025). Muscles that assist count half. Which exercises to include, like an incline press for upper chest, is common practice rather than a study result.",
       },
       {
+        term: "Your Target",
+        body: "The weight and reps suggested for your next set. It aims for the middle of the rep range for your training focus, like 10 for 8-12, or of the set's own range if you gave it one. The weight is what moves. If your best set last session fell short of the range with nothing left, it starts lighter today instead of repeating that weight. After a hard set it comes down to allow for fatigue. If no weight you can load is expected to fit the range, it picks a lighter one and stops you at the top. On light lifts it can suggest a half step, like 7.5 lb. Dips, pull-ups and chin-ups count your full body weight on top of what you add, and push-ups count about 72% of it, so keep your body weight up to date. The one time it goes under your range is when you back off for being worn down, since stopping short is the point.",
+      },
+      {
+        term: "Plate Calculator",
+        body: "Under Plates when you log a set. Starting weight is the empty bar or machine. Pick Both sides for a barbell or most plate machines, and One side for a T-bar, a landmine or a plate on a belt. Both choices are saved for that exercise.",
+      },
+      {
         term: "Double Progression",
         body: "The progression model used for Hypertrophy and Endurance by default: work up to the top of your rep range for every set at a fixed weight, then add weight next time and drop back to the bottom of the range. Simple, and forgiving of an off day.",
       },

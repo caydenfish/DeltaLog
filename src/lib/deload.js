@@ -81,8 +81,9 @@ export function deloadTarget({ reason, e1rm, weight }, range, step) {
   }
   if (reason === "pain") return { weight, reps: mid };
   // heavy: rounds down, since rounding up can land right back on the
-  // weight that was too much.
-  return { weight: Math.max(step, Math.floor((weightForReps(e1rm, mid) + 0.001) / step) * step), reps: mid };
+  // weight that was too much. The small allowance is for the saved max
+  // being rounded, which used to cost a whole extra step.
+  return { weight: Math.max(step, Math.floor(weightForReps(e1rm, mid) / step + 0.03) * step), reps: mid };
 }
 
 // Builds the record for a new back-off. `target` is the normal target it

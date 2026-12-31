@@ -5,6 +5,18 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.46.1",
+    date: "2026-12-30",
+    items: [
+      "nextSet.js pickLoad(): picks among every loadable weight and never returns reps outside the range. If none is expected to land in it, takes the heaviest that's too light and caps reps at the top (`light`). Was: closest miss of two weights, which could be under the range. First-set targets use it too, so rounding up can't leave them short. The exception is still the Worn down back-off, which stops short on purpose.",
+      "targetFromHistory(): when the newest session's best set had reps + RIR under the range, the target comes from that set alone (missedLast) instead of the 3-session average or repeating the weight. All methods, and only when it lowers the target. Under double progression later sets hold today's weight.",
+      "pickLoad() tries the half step when a full one is over 15% of the weight and nothing fits (`half`).",
+      "deload.js: 'too heavy' floored a rounded max and lost an extra step (180 to 170). Compared against v1.46.0 over 200,000 histories: about 94% identical, none out of range.",
+      "bodyShare(): dips, pull-ups, chin-ups and muscle-ups add 100% of profile body weight to the load, push-ups 72% (Suprak 2011: 69% up, 75% down). Targets only. e1RM on set rows, PRs, volume and charts still use the added weight. Assisted and machine versions are excluded.",
+      "Plate calculator: exercise_defaults.setup._plateSides (1 or 2), defaulting by name (defaultPlateSides). Switching keeps the weight and works the plates out again. Belt and held-plate lifts default to a 0 starting weight.",
+    ],
+  },
+  {
     version: "1.46.0",
     date: "2026-12-30",
     items: [

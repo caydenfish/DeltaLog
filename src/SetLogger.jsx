@@ -14,7 +14,7 @@ import { saveSessionState, loadSessionState, clearSessionState } from "./lib/ses
 import { queueSetWrite, dropQueuedSet, shiftQueuedSets, flushPendingSets } from "./lib/setOutbox";
 import { IDEOLOGIES } from "./lib/ideologies";
 import { smoothedE1RM } from "./lib/programEngine";
-import { nextSetTarget, repsAt } from "./lib/nextSet";
+import { bodyShare, nextSetTarget, pickLoad, repsAt } from "./lib/nextSet";
 import { activeDeload, deloadReason, deloadSets, deloadTarget, endDeload, isDeloadSession, sessionsForTarget, startDeload } from "./lib/deload";
 import { rangeForSet, isRangeChange, sanitizeScheme, resizeScheme, formatRange } from "./lib/repScheme";
 import RepSchemeEditor from "./RepSchemeEditor";
@@ -31,7 +31,7 @@ import { getSplits } from "./lib/splits";
 import { triggerStravaCheck } from "./lib/strava";
 import { subscribeBodyMapRegions, getBodyMapRegionVersion } from "./lib/bodyMapRegions";
 import { toLocalDateStr } from "./lib/time";
-import { toDisplay, toCanonical, roundDisplay, formatWeight, platesFor, plateByValue, BAR_PRESETS, BIG_PLATE, bigPlateAllowed, weightStepFor, isFineStep, roundToStep } from "./lib/weight";
+import { toDisplay, toCanonical, roundDisplay, formatWeight, platesFor, plateByValue, BAR_PRESETS, BIG_PLATE, bigPlateAllowed, weightStepFor, isFineStep, FINE_WEIGHT_STEP, roundToStep, defaultPlateSides, defaultStartingWeight } from "./lib/weight";
 import { warmupWeightFor, getWarmupPercents } from "./lib/warmup";
 import {
   fetchExercises,
@@ -115,10 +115,6 @@ function e1RM(weight, reps, rir) {
   if (eff <= 6) return weight / (1.0278 - 0.0278 * eff);
   return weight * (1 + eff / 30);
 }
-function weightForReps(oneRM, reps) {
-  if (reps <= 6) return oneRM * (1.0278 - 0.0278 * reps);
-  return oneRM / (1 + reps / 30);
-}
 
 // Always produces an ideology-adjusted target, with or without history.
 // Falls back to treating the library's default weight as a Hypertrophy-effort
@@ -140,23 +136,36 @@ function weightForReps(oneRM, reps) {
 // custom rep scheme entry for this set if it has one (lib/repScheme.js),
 // otherwise the training-focus range. `setIdx` is that set's 0-based
 // working-set index.
-function targetFor(ex, range, unit, todaysWorkingSets = [], method = "rir_autoregulation", setIdx = 0) {
+function targetFor(ex, setRange, unit, todaysWorkingSets = [], method = "rir_autoregulation", setIdx = 0, bodyWeight = 0) {
   if (ex.prescribedWeight != null && ex.prescribedReps != null) {
     return { weight: ex.prescribedWeight, reps: ex.prescribedReps, anchored: true, baseE1RM: null, source: null, reasonText: ex.progressionReason, fromProgram: true };
   }
   const step = exerciseStep(ex, unit, todaysWorkingSets);
+  const body = bodyLoadOf(ex, todaysWorkingSets, bodyWeight);
+  // The half step is only worth trying when it isn't already the step.
+  const range = isFineStep(step, unit) ? setRange : { ...setRange, finer: FINE_WEIGHT_STEP[unit] };
   const backed = currentDeload(ex);
   if (backed) {
     const t = deloadTarget({ reason: backed.reason, e1rm: toDisplay(backed.e1rm, unit), weight: roundDisplay(toDisplay(backed.weight || 0, unit), unit) }, range, step);
     const base = { ...t, anchored: true, baseE1RM: null, source: null, fromToday: false, deload: backed.reason };
     // "Too heavy" is a normal hard session at a lower weight, so a missed
     // set still brings the next one down. The others hold steady.
-    const out = backed.reason === "heavy" ? applyBackoffAdjustment(base, { ...ex, repScheme: null }, range, unit, todaysWorkingSets.filter((x) => x.weight <= t.weight), setIdx, step) : base;
+    const out = backed.reason === "heavy" ? applyBackoffAdjustment(base, { ...ex, repScheme: null }, range, unit, todaysWorkingSets.filter((x) => x.weight <= t.weight), setIdx, step, body) : base;
     return { ...out, step };
   }
-  const base = targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, step);
-  const out = applyBackoffAdjustment(base, ex, range, unit, todaysWorkingSets, setIdx, step);
-  return out ? { ...out, step } : out;
+  const base = targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, step, body);
+  const out = applyBackoffAdjustment(base, ex, range, unit, todaysWorkingSets, setIdx, step, body);
+  return out ? { ...out, step, body } : out;
+}
+
+// Body weight this exercise moves on top of what's logged, in the display
+// unit (lib/nextSet.js bodyShare). Someone who only ever does the lift with
+// nothing added keeps it that way: no weight gets suggested out of nowhere.
+function bodyLoadOf(ex, todaysWorkingSets, bodyWeight) {
+  const share = bodyWeight > 0 ? bodyShare(ex.name) : 0;
+  if (!share) return 0;
+  const added = [...todaysWorkingSets, ...(ex.lastWeek || []), ...(ex.recentSets || [])].some((s) => Number(s.weight) > 0);
+  return added || /weighted/i.test(ex.name) ? bodyWeight * share : 0;
 }
 
 // The back-off in force on this exercise right now, if any (lib/deload.js).
@@ -201,17 +210,17 @@ function exerciseStep(ex, unit, todaysWorkingSets = []) {
 // Since v1.33.2 it also fires before a miss: when the last set was close
 // to failure and normal fatigue would push this one under the range
 // (lib/nextSet.js).
-function applyBackoffAdjustment(base, ex, range, unit, todaysWorkingSets, setIdx, step) {
+function applyBackoffAdjustment(base, ex, range, unit, todaysWorkingSets, setIdx, step, body = 0) {
   if (!base || todaysWorkingSets.length === 0) return base;
   const latest = todaysWorkingSets[todaysWorkingSets.length - 1];
   const rangeChange = isRangeChange(ex.repScheme, setIdx, range);
-  const next = nextSetTarget(todaysWorkingSets, range, step, restSecondsOf(ex));
+  const next = nextSetTarget(todaysWorkingSets, range, step, restSecondsOf(ex), body);
   if (!next) return base;
   const missedRange = latest.reps < range.low;
-  const willMiss = repsAt(next.oneRM, base.weight) < range.low;
+  const willMiss = repsAt(next.oneRM, base.weight + body) < range.low;
   if (!rangeChange && !missedRange && !willMiss) return base;
   if (next.weight >= base.weight) return { ...base, backoffChecked: true };
-  return { ...base, weight: next.weight, reps: next.reps, next, backoff: { from: base.weight, source: latest, e1rm: Math.round(next.lastE1RM), reason: rangeChange ? "range" : missedRange ? "missed" : "fatigue" } };
+  return { ...base, weight: next.weight, reps: next.reps, light: next.light, half: next.half, next, backoff: { from: base.weight, source: latest, e1rm: Math.round(next.lastE1RM), reason: rangeChange ? "range" : missedRange ? "missed" : "fatigue" } };
 }
 
 function restSecondsOf(ex) {
@@ -222,17 +231,18 @@ function restSecondsOf(ex) {
 // first, in the shape smoothedE1RM() takes. Sessions with nothing to
 // score (bodyweight-only sets, 0 reps) are dropped, not averaged in as
 // zeros, which would halve the target for lifts sometimes done unloaded.
-function recentSessionsOf(ex) {
+function recentSessionsOf(ex, body = 0) {
   const byDate = new Map();
   for (const s of ex.recentSets || []) {
-    if (s.isWarmup || !s.completedAt || !(e1RM(s.weight, s.reps, s.rir) > 0)) continue;
+    if (s.isWarmup || !s.completedAt || !(e1RM(s.weight + body, s.reps, s.rir) > 0)) continue;
     if (!byDate.has(s.completedAt)) byDate.set(s.completedAt, { completedAt: s.completedAt, sets: [] });
     byDate.get(s.completedAt).sets.push(s);
   }
   return [...byDate.values()].sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt));
 }
 
-function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, step) {
+function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, step, body = 0) {
+  const max = (s) => e1RM(s.weight + body, s.reps, s.rir);
   const { low, high } = range;
   const hasScheme = Array.isArray(ex.repScheme) && ex.repScheme.length > 0;
   // Weighted average of the best set from each of the last 3 sessions
@@ -243,11 +253,24 @@ function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, s
   // still keeps one rough day from dragging the target down. Falls back
   // to lastWorkingSets when the window is empty.
   // Sessions done while deliberately backed off don't count.
-  const recentSessions = sessionsForTarget(recentSessionsOf(ex), ex.deload);
+  const recentSessions = sessionsForTarget(recentSessionsOf(ex, body), ex.deload);
   const lastWasBackedOff = isDeloadSession(ex.lastWeek[0]?.completedAt, ex.deload);
   const lastWorkingSets = lastWasBackedOff && recentSessions.length > 0
     ? [...recentSessions[0].sets].sort((a, b) => a.set_number - b.set_number)
     : ex.lastWeek.filter((s) => !s.isWarmup);
+
+  // Last session's best set ended under the range with nothing left: the
+  // same weight would just miss again, whatever the average or the usual
+  // progression says. Start from what that set showed instead. One rough
+  // day costs one lighter session, then the average takes over again.
+  const missed = (s) => s && s.reps > 0 && s.reps + (s.rir ?? 0) < low && max(s) > 0;
+  const fromMiss = (s, extra) => {
+    const { weight, reps, light, half } = pickLoad(max(s), range, step, body);
+    return { weight, reps, light, half, anchored: true, baseE1RM: Math.round(max(s)), source: s, fromToday: false, sessionsAveraged: 1, method, missedLast: true, ...extra };
+  };
+  const newest = recentSessions.length > 0 ? recentSessions[0].sets : lastWorkingSets;
+  const newestBest = newest.reduce((b, s) => (!b || max(s) > max(b) ? s : b), null);
+  const fresh = todaysWorkingSets.length === 0;
 
   // Double Progression: same weight session to session until the top of
   // the range is hit, then add one step and restart at the bottom. With a
@@ -256,18 +279,25 @@ function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, s
   // working set progress independently.
   if (method === "double_progression" && lastWorkingSets.length > 0) {
     const ref = hasScheme ? lastWorkingSets[setIdx] : null;
+    if (hasScheme && missed(ref)) return fromMiss(ref);
+    if (!hasScheme && missed(newestBest)) {
+      if (fresh) return fromMiss(newestBest);
+      // Already lifting today: hold today's weight, not last session's.
+      const now = todaysWorkingSets[todaysWorkingSets.length - 1];
+      if (max(now) > 0) return { weight: now.weight, reps: high, anchored: true, baseE1RM: Math.round(max(now)), source: now, fromToday: true, sessionsAveraged: 0, method, heldToday: true };
+    }
     if (hasScheme && ref) {
       const hitTop = ref.reps >= high;
       const weight = hitTop ? roundToStep(ref.weight + step, step) : ref.weight;
       const reps = hitTop ? low : high;
-      return { weight, reps, anchored: true, baseE1RM: Math.round(e1RM(weight, reps, ref.rir ?? 2)), source: ref, fromToday: false, method, perSet: true };
+      return { weight, reps, anchored: true, baseE1RM: Math.round(e1RM(weight + body, reps, ref.rir ?? 2)), source: ref, fromToday: false, method, perSet: true };
     }
     if (!hasScheme) {
       const lastSet = lastWorkingSets[lastWorkingSets.length - 1];
       const hitTop = lastWorkingSets.every((s) => s.reps >= high);
       const weight = hitTop ? roundToStep(lastSet.weight + step, step) : lastSet.weight;
       const reps = hitTop ? low : high;
-      const baseE1RM = e1RM(weight, reps, lastSet.rir ?? 2);
+      const baseE1RM = e1RM(weight + body, reps, lastSet.rir ?? 2);
       return { weight, reps, anchored: true, baseE1RM: Math.round(baseE1RM), source: lastSet, fromToday: false, method };
     }
     // Scheme set with no matching set last session: fall through to the
@@ -275,11 +305,10 @@ function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, s
   }
 
   if (method === "rir_autoregulation") {
-    const next = nextSetTarget(todaysWorkingSets, range, step, restSecondsOf(ex));
-    if (next) return { weight: next.weight, reps: next.reps, anchored: true, baseE1RM: Math.round(next.oneRM), source: next.last, fromToday: true, sessionsAveraged: 0, method, next };
+    const next = nextSetTarget(todaysWorkingSets, range, step, restSecondsOf(ex), body);
+    if (next) return { weight: next.weight, reps: next.reps, light: next.light, half: next.half, anchored: true, baseE1RM: Math.round(next.oneRM), source: next.last, fromToday: true, sessionsAveraged: 0, method, next };
   }
 
-  const reps = Math.round((low + high) / 2);
   // Within today's session, RIR autoregulation follows the MOST RECENT
   // working set, not the best one: fatigue accumulates set to set, so
   // the last set is the best predictor of the next. Taking the best let
@@ -291,25 +320,34 @@ function targetFromHistory(ex, range, unit, todaysWorkingSets, method, setIdx, s
   const candidateSets = useToday
     ? [todaysWorkingSets[todaysWorkingSets.length - 1]]
     : useRecent ? recentSessions[0].sets : lastWorkingSets;
-  const bestFromCandidates = candidateSets.reduce((m, s) => Math.max(m, e1RM(s.weight, s.reps, s.rir)), 0);
+  const bestFromCandidates = candidateSets.reduce((m, s) => Math.max(m, max(s)), 0);
   let baseE1RM, anchored, source;
   if (bestFromCandidates > 0) {
-    const bestSet = candidateSets.reduce((best, s) => (e1RM(s.weight, s.reps, s.rir) > e1RM(best.weight, best.reps, best.rir) ? s : best));
-    baseE1RM = useRecent ? smoothedE1RM(recentSessions) : bestFromCandidates;
+    const bestSet = candidateSets.reduce((best, s) => (max(s) > max(best) ? s : best));
+    baseE1RM = useRecent ? smoothedE1RM(recentSessions.map((x) => ({ ...x, sets: x.sets.map((s) => ({ ...s, weight: s.weight + body })) }))) : bestFromCandidates;
     anchored = true;
     source = bestSet;
   } else {
     const hypReps = Math.round((IDEOLOGIES.Hypertrophy.low + IDEOLOGIES.Hypertrophy.high) / 2);
-    baseE1RM = e1RM(ex.targetWeight, hypReps, 2);
+    baseE1RM = e1RM(ex.targetWeight + body, hypReps, 2);
     anchored = false;
     source = { weight: ex.targetWeight, reps: hypReps, rir: 2 };
   }
-  const weight = roundToStep(weightForReps(baseE1RM, reps), step);
-  return { weight, reps, anchored, baseE1RM: Math.round(baseE1RM), source, fromToday: useToday, sessionsAveraged: useRecent ? Math.min(3, recentSessions.length) : 0, method };
+  if (!(baseE1RM > 0)) return { weight: 0, reps: Math.round((low + high) / 2), anchored, baseE1RM: 0, source, fromToday: useToday, sessionsAveraged: 0, method };
+  const { weight, reps, light, half } = pickLoad(baseE1RM, range, step, body);
+  // Only when the average would send them back to the weight they missed.
+  // It never raises a target, and changing focus isn't a miss: five hard
+  // reps from strength work don't count against an 8-12 day.
+  if (fresh && missed(newestBest) && weight >= newestBest.weight) {
+    const lower = fromMiss(newestBest);
+    if (lower.weight < weight) return lower;
+  }
+  return { weight, reps, light, half, anchored, baseE1RM: Math.round(baseE1RM), source, fromToday: useToday, sessionsAveraged: useRecent ? Math.min(3, recentSessions.length) : 0, method };
 }
 
-function greedyPerSide(total, bar, unit, muscleGroup) {
-  let rem = (total - bar) / 2;
+// `sides`: 2 when plates go on both ends, 1 for a T-bar, landmine or belt.
+function greedyPerSide(total, bar, unit, muscleGroup, sides = 2) {
+  let rem = (total - bar) / sides;
   if (rem < 0) return { stack: [], leftover: 0 };
   const stack = [];
   for (const p of availablePlates(unit, muscleGroup)) {
@@ -1362,11 +1400,15 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   const setNum = sets.filter((s) => !s.isWarmup).length + 1;
   const hasScheme = !!(ex && Array.isArray(ex.repScheme) && ex.repScheme.length > 0);
   const setRange = ex ? rangeForSet(ex.repScheme, setNum - 1, ideo) : ideo;
-  const target = ex ? targetFor(ex, setRange, unit, sets.filter((s) => !s.isWarmup), getPrefs().targetCalcMethod, setNum - 1) : null;
+  // Last logged body weight in the unit on screen. Dips and pull-ups need it.
+  const bodyWeightNow = profile?.weight ? toDisplay(toCanonical(Number(profile.weight), profile.weight_unit || unit), unit) : 0;
+  const target = ex ? targetFor(ex, setRange, unit, sets.filter((s) => !s.isWarmup), getPrefs().targetCalcMethod, setNum - 1, bodyWeightNow) : null;
   // How the target explanation refers to the range it scaled to.
   const rangeLabel = hasScheme ? `set ${setNum}'s ${formatRange(setRange)} rep target` : `${effIdeology}'s ${ideo.low}-${ideo.high} rep range`;
   const lastLogged = sets[sets.length - 1];
   const stackSum = loaded.reduce((a, b) => a + b, 0);
+  // Plates on both sides or one, saved with the exercise.
+  const plateSides = ex ? Number(ex.setup?._plateSides) || defaultPlateSides(ex.name) : 2;
   const exDone = ex ? sets.filter((s) => !s.isWarmup).length >= planned : false;
   exDoneRef.current = exDone;
   const workoutDone = workout.length > 0 && allSets.every((s, i) => s.filter((x) => !x.isWarmup).length >= plannedOf(workout[i]));
@@ -1991,7 +2033,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
   // target, ignoring whatever today's sets have done to it.
   function backOffBasis() {
     const range = rangeForSet(ex.repScheme, 0, ideo);
-    const normal = targetFor(ex, range, unit, [], getPrefs().targetCalcMethod, 0);
+    const normal = targetFor(ex, range, unit, [], getPrefs().targetCalcMethod, 0, bodyWeightNow);
     const workingToday = sets.filter((x) => !x.isWarmup && x.weight > 0 && x.reps > 0);
     const lastWorking = lastWeek.filter((x) => !x.isWarmup && x.weight > 0 && x.reps > 0);
     const best = (list) => list.reduce((b, x) => (!b || e1RM(x.weight, x.reps, x.rir) > e1RM(b.weight, b.reps, b.rir) ? x : b), null);
@@ -2087,8 +2129,9 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
     if (!ex) return;
     const saved = ex.setup && ex.setup["_startingWeight"];
     const savedLb = saved != null ? parseFloat(saved) : NaN;
-    // No saved value yet -> assume a standard bar (45 lb / 20 kg).
-    const display = isNaN(savedLb) ? BAR_PRESETS[unit][0] : roundDisplay(toDisplay(savedLb, unit), unit);
+    // No saved value yet -> assume a standard bar (45 lb / 20 kg),
+    // or nothing for a plate on a belt or in the hands.
+    const display = isNaN(savedLb) ? defaultStartingWeight(ex.name, unit) : roundDisplay(toDisplay(savedLb, unit), unit);
     const preset = BAR_PRESETS[unit].find((b) => b === display);
     if (preset !== undefined) { setBarMode(preset); setCustomBar(""); }
     else { setBarMode("custom"); setCustomBar(display ? String(display) : ""); }
@@ -2235,7 +2278,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
       // warmup's weight. Only falls back to the last logged working set
       // when there's no usable target (no history and no library weight).
       const lastWorking = [...sets].reverse().find((s) => !s.isWarmup);
-      const useTarget = target && Number(target.weight) > 0;
+      const useTarget = target && (Number(target.weight) > 0 || target.body > 0);
       const w = useTarget ? target.weight : lastWorking ? lastWorking.weight : target ? target.weight : "";
       setWeight(String(w)); setReps(String(target ? target.reps : lastWorking ? lastWorking.reps : "")); setRir(null);
     }
@@ -2256,8 +2299,8 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
     weightRef.current && weightRef.current.focus();
   }
   function fillFrom(s) { setWeight(String(s.weight)); setReps(String(s.reps)); setRir(s.rir); }
-  function addPlate(lb) { const next = [...loaded, lb]; setLoaded(next); setWeight(String(barWeight + 2 * next.reduce((a, b) => a + b, 0))); }
-  function removePlate(i) { const next = loaded.filter((_, idx) => idx !== i); setLoaded(next); setWeight(String(barWeight + 2 * next.reduce((a, b) => a + b, 0))); }
+  function addPlate(lb) { const next = [...loaded, lb]; setLoaded(next); setWeight(String(barWeight + plateSides * next.reduce((a, b) => a + b, 0))); }
+  function removePlate(i) { const next = loaded.filter((_, idx) => idx !== i); setLoaded(next); setWeight(String(barWeight + plateSides * next.reduce((a, b) => a + b, 0))); }
   function clearPlates() { setLoaded([]); setWeight(String(barWeight)); }
   // Plates follow the weight: whenever the calculator is showing, keep
   // the stack in sync with whatever weight is entered (stepper, keypad,
@@ -2267,15 +2310,15 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
     if (!wizardOpen || !showCalc || !ex) return;
     const w = parseFloat(weight);
     if (isNaN(w)) { setPlateLeftover(0); return; }
-    const sumOf = (stack) => barWeight + 2 * stack.reduce((a, b) => a + b, 0);
+    const sumOf = (stack) => barWeight + plateSides * stack.reduce((a, b) => a + b, 0);
     if (Math.abs(sumOf(loaded) - w) < 0.01) { setPlateLeftover(0); return; }
     const mem = plateMemory[ex.dbId];
     if (mem && mem.stack && Math.abs(sumOf(mem.stack) - w) < 0.01) { setLoaded(mem.stack); setPlateLeftover(0); return; }
-    const g = greedyPerSide(w, barWeight, unit, ex.muscle);
+    const g = greedyPerSide(w, barWeight, unit, ex.muscle, plateSides);
     setLoaded(g.stack);
     setPlateLeftover(g.leftover > 0.01 ? g.leftover : 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wizardOpen, showCalc, weight, barWeight, exIdx, unit]);
+  }, [wizardOpen, showCalc, weight, barWeight, exIdx, unit, plateSides]);
 
   // Remember the current stack for this exercise for the rest of the workout.
   useEffect(() => {
@@ -3681,7 +3724,7 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                 style={{ ...BTN_TEXT, flex: "0 1 auto", fontSize: 12.5, color: nextWarmupIndex != null ? tc("#D9894A") : T.dim }}
               />
               <span style={{ flexShrink: 0, fontFamily: "'Chakra Petch', sans-serif", fontSize: 19, fontWeight: 700, color: nextWarmupIndex != null ? tc("#D9894A") : T.text }}>
-                {nextWarmupIndex != null ? nextWarmupWeight : target.weight} {unit} × {target.reps}
+                {nextWarmupIndex == null && target.body > 0 && !target.weight ? "BW" : `${nextWarmupIndex != null ? nextWarmupWeight : target.weight} ${unit}`} × {target.reps}
               </span>
               <span aria-hidden="true" style={{ flexShrink: 0, fontSize: 11, color: T.dim }}>ⓘ</span>
             </button>
@@ -3728,6 +3771,10 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                 ) : (
                 <><b style={{ color: T.text }}>Adjusted for today.</b> Set {setNum} moves to a {formatRange(setRange)} rep target. Your normal suggestion would be {target.backoff.from} {unit}, but your last set today ({target.backoff.source.weight} {unit} x {target.backoff.source.reps} @ RIR {target.backoff.source.rir ?? "?"}) puts your estimated 1RM at {target.backoff.e1rm} {unit} right now, so this set comes down to <b style={{ color: T.text }}>{target.weight} {unit}</b> for {target.reps} reps.</>
                 )
+              ) : target.heldToday ? (
+                <>Double progression holds one weight and builds reps. This stays at today's <b style={{ color: T.text }}>{target.weight} {unit}</b>, since last session's weight left you under {formatRange(setRange)}. Work toward {setRange.high}.</>
+              ) : target.missedLast ? (
+                <>Last session, {target.source.weight} {unit} x {target.source.reps} @ RIR {target.source.rir ?? "?"} came in under {formatRange(setRange)} with nothing left. Repeating that weight would likely miss again, so this comes down to <b style={{ color: T.text }}>{target.weight} {unit} x {target.reps}</b>, which that set says you can do. Hit it and the weight climbs back.</>
               ) : target.perSet ? (
                 <>Double progression for set {setNum}: last session you did {target.source.weight} {unit} x {target.source.reps} on this set. {target.source.reps >= setRange.high ? "You hit the top of the range, so the weight goes up and reps reset." : `Same weight, aim for ${setRange.high} reps.`}</>
               ) : target.anchored && target.fromToday && target.next ? (
@@ -3738,6 +3785,18 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                 <>Based on your best set last session, {target.source.weight} {unit} x {target.source.reps} @ RIR {target.source.rir ?? "?"}, an estimated 1RM of <b style={{ color: T.text }}>{target.baseE1RM} {unit}</b>. Scaled to {rangeLabel} using {target.reps} reps as the working target.</>
               ) : (
                 <>No session history yet, so this starts from the library default of {ex.targetWeight} {unit}, treated as a moderate hypertrophy effort (~{target.baseE1RM} {unit} estimated 1RM). Scaled to {rangeLabel}. Log a session and this becomes personalized.</>
+              )}
+              {nextWarmupIndex == null && target.light && (
+                <> The next weight up would likely leave you under {formatRange(setRange)}, so this stays lighter. Stop at {target.reps}, even if you have more in you.</>
+              )}
+              {nextWarmupIndex == null && target.half && (
+                <> A full {target.step} {unit} jump is a lot at this weight, so this uses a half step. If your gym doesn't have it, take the next one up and stop when you're out of clean reps.</>
+              )}
+              {nextWarmupIndex == null && !target.fromProgram && target.body > 0 && (
+                <> This lift moves {Math.round(target.body)} {unit} of your body weight too, so the 1RM here counts it. The target is only what you add{target.weight ? "" : ", and today that's nothing"}.</>
+              )}
+              {nextWarmupIndex == null && !target.fromProgram && !bodyWeightNow && bodyShare(ex.name) > 0 && (
+                <> <b style={{ color: T.text }}>Add your body weight in your profile</b> for a better target. This lift moves it too, and right now only the added weight is counted.</>
               )}
               {!target.fromProgram && isFineStep(target.step, unit) && (
                 <> Rounded to <b style={{ color: T.text }}>{target.step} {unit}</b> steps, since you've logged {target.step} {unit} increments on this exercise.</>
@@ -4151,8 +4210,8 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                 <span style={{ display: "flex", alignItems: "center", gap: 8 }}><IconBarbell size={15} /> Plates</span>
                 <span style={{ color: T.dim, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                   {showCalc ? "Hide ▴" : (() => {
-                    const g = greedyPerSide(parseFloat(weight) || 0, barWeight, unit, ex && ex.muscle);
-                    return g.stack.length ? `${g.stack.join(" + ")} per side ›` : "Show ›";
+                    const g = greedyPerSide(parseFloat(weight) || 0, barWeight, unit, ex && ex.muscle, plateSides);
+                    return g.stack.length ? `${g.stack.join(" + ")}${plateSides === 1 ? "" : " per side"} ›` : "Show ›";
                   })()}
                 </span>
               </button>
@@ -4165,12 +4224,12 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                     </div>
                     <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                       {BAR_PRESETS[unit].map((b) => (
-                        <button key={b} onClick={() => { setBarMode(b); setWeight(String(b + 2 * stackSum)); saveStartingWeight(b); }} style={{ padding: "4px 12px", fontSize: 13, border: `1px solid ${barMode === b ? T.accent : T.line}`, background: barMode === b ? "rgba(196,163,90,0.12)" : "none", color: barMode === b ? T.text : T.dim, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>{b} {unit}</button>
+                        <button key={b} onClick={() => { setBarMode(b); setWeight(String(b + plateSides * stackSum)); saveStartingWeight(b); }} style={{ padding: "4px 12px", fontSize: 13, border: `1px solid ${barMode === b ? T.accent : T.line}`, background: barMode === b ? "rgba(196,163,90,0.12)" : "none", color: barMode === b ? T.text : T.dim, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>{b} {unit}</button>
                       ))}
                       <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                         <input inputMode="decimal" placeholder="Custom" value={customBar}
-                          onFocus={() => { setBarMode("custom"); const nb = parseFloat(customBar) || 0; setWeight(String(nb + 2 * stackSum)); }}
-                          onChange={(e) => { const v = e.target.value.replace(/[^0-9.]/g, ""); setCustomBar(v); setBarMode("custom"); const nb = parseFloat(v) || 0; setWeight(String(nb + 2 * stackSum)); }}
+                          onFocus={() => { setBarMode("custom"); const nb = parseFloat(customBar) || 0; setWeight(String(nb + plateSides * stackSum)); }}
+                          onChange={(e) => { const v = e.target.value.replace(/[^0-9.]/g, ""); setCustomBar(v); setBarMode("custom"); const nb = parseFloat(v) || 0; setWeight(String(nb + plateSides * stackSum)); }}
                           onBlur={() => saveStartingWeight(parseFloat(customBar) || 0)}
                           style={{ width: 62, padding: "4px 8px", borderRadius: 8, fontSize: 12, border: `1px solid ${barMode === "custom" ? T.accent : T.line}`, background: barMode === "custom" ? "rgba(196,163,90,0.12)" : "none", color: T.text, outline: "none", textAlign: "center", boxSizing: "border-box" }} />
                         {customBar && <span style={{ fontSize: 11, color: T.dim }}>{unit}</span>}
@@ -4179,18 +4238,26 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                   </div>
                   {showBarInfo && (
                     <div style={{ fontSize: 12, color: T.dim, lineHeight: 1.5, background: T.surface, border: `1px solid ${T.line}`, borderRadius: 8, padding: "8px 10px", marginBottom: 10 }}>
-                      Starting weight is the empty weight of whatever you're loading: the bar, both machine arms combined, a trap bar, or an EZ curl bar. Use 0 for plate-loaded machines with no bar weight of their own. The plates shown follow the weight above, loaded with the fewest plates per side. Tap a plate to remove it or add your own below; the weight updates to match.
+                      Starting weight is the empty weight of whatever you're loading: the bar, both machine arms combined, a trap bar, or an EZ curl bar. Use 0 for plate-loaded machines with no bar weight of their own. The plates shown follow the weight above, loaded with the fewest plates. Pick One side for a T-bar, a landmine or a plate on a belt. Your choice is saved for this exercise. Tap a plate to remove it or add your own below; the weight updates to match.
                     </div>
                   )}
+                  <div role="group" aria-label="Where plates go" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontSize: 12, color: T.dim }}>Plates go on</span>
+                    <span style={{ display: "flex", gap: 6 }}>
+                      {[[2, "Both sides"], [1, "One side"]].map(([n, label]) => (
+                        <button key={n} aria-pressed={plateSides === n} onClick={() => updateSetup("_plateSides", String(n))} style={{ minHeight: 36, padding: "4px 14px", fontSize: 13, border: `1px solid ${plateSides === n ? T.accent : T.line}`, background: plateSides === n ? "rgba(196,163,90,0.12)" : "none", color: plateSides === n ? T.text : T.dim, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>{label}</button>
+                      ))}
+                    </span>
+                  </div>
                   <div style={{ display: "flex", alignItems: "center", height: 104, marginBottom: 8 }}>
-                    {/* Left half — mirrors the right, outermost plate furthest from center */}
-                    <div style={{ display: "flex", alignItems: "center", flex: 1, justifyContent: "flex-end" }}>
+                    {/* Left half — mirrors the right, outermost plate furthest from center. Loaded on one side, there isn't one. */}
+                    {plateSides === 2 && <div style={{ display: "flex", alignItems: "center", flex: 1, justifyContent: "flex-end" }}>
                       <div style={{ height: 8, width: 24, background: tc("#575B61"), borderRadius: 2 }} />
                       {[...loaded].reverse().map((v, i) => { const p = plateByValue(unit, v); return <div key={i} onClick={() => removePlate(loaded.length - 1 - i)} title={`${v} ${unit} — tap to remove`} style={{ height: p.h, width: p.w, background: p.color, borderRadius: 3, marginRight: 2, border: p.dark ? `1px solid ${tc("#3B4049")}` : "none", cursor: "pointer" }} />; })}
                       <div style={{ height: 26, width: 8, background: tc("#575B61"), borderRadius: 2, marginRight: 2 }} />
-                    </div>
+                    </div>}
                     {/* Center grip */}
-                    <div style={{ height: 10, width: 46, background: tc("#3B4049"), borderRadius: 2, flexShrink: 0 }} />
+                    <div style={{ height: 10, width: plateSides === 1 ? 90 : 46, background: tc("#3B4049"), borderRadius: 2, flexShrink: 0 }} />
                     {/* Right half */}
                     <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
                       <div style={{ height: 26, width: 8, background: tc("#575B61"), borderRadius: 2, marginLeft: 2 }} />
@@ -4199,12 +4266,12 @@ export default function SetLogger({ user, onFinished, onGoHome, resumeWorkout, s
                     </div>
                   </div>
                   <div style={{ fontSize: 13, color: T.text, minHeight: 18, textAlign: "center" }}>
-                    {loaded.length > 0 ? <>Per side: {loaded.join(" + ")} · Total <b>{barWeight + 2 * stackSum} {unit}</b></> : (parseFloat(weight) || 0) < barWeight ? <span style={{ color: T.dim }}>Below the {barWeight} {unit} starting weight</span> : <span style={{ color: T.dim }}>Empty · starting weight {barWeight} {unit}</span>}
-                    {plateLeftover > 0 && <div style={{ fontSize: 11.5, color: tc("#D9894A"), marginTop: 2 }}>{+plateLeftover.toFixed(2)} {unit} per side can't be loaded with your plates</div>}
+                    {loaded.length > 0 ? <>{plateSides === 1 ? "One side" : "Per side"}: {loaded.join(" + ")} · Total <b>{barWeight + plateSides * stackSum} {unit}</b></> : (parseFloat(weight) || 0) < barWeight ? <span style={{ color: T.dim }}>Below the {barWeight} {unit} starting weight</span> : <span style={{ color: T.dim }}>Empty · starting weight {barWeight} {unit}</span>}
+                    {plateLeftover > 0 && <div style={{ fontSize: 11.5, color: tc("#D9894A"), marginTop: 2 }}>{+plateLeftover.toFixed(2)} {unit}{plateSides === 1 ? "" : " per side"} can't be loaded with your plates</div>}
                   </div>
                   <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap", justifyContent: "center" }}>
                     {availablePlates(unit, ex && ex.muscle).map((p) => (
-                      <button key={p.value} onClick={() => addPlate(p.value)} style={{ padding: "5px 10px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: p.dark ? `1px solid ${tc("#3B4049")}` : "none", background: p.color, color: (unit === "lb" && p.value === 35) || (unit === "kg" && p.value === 15) ? tc("#1B1E23") : T.bg }}>+{p.value}</button>
+                      <button key={p.value} onClick={() => addPlate(p.value)} style={{ padding: "5px 10px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: p.dark ? `1px solid ${tc("#3B4049")}` : "none", background: p.color, color: p.dark ? T.text : (unit === "lb" && p.value === 35) || (unit === "kg" && p.value === 15) ? tc("#1B1E23") : T.bg }}>+{p.value}</button>
                     ))}
                     <button onClick={clearPlates} style={smallBtn}>Clear</button>
                   </div>

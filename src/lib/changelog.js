@@ -9,6 +9,17 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.46.1": {
+    title: "Targets that stay in your range",
+    items: [
+      "Your target aims for the middle of your rep range again, like 10 for 8-12, and never drops below the range. If the next weight up would leave you short, it stays lighter.",
+      "If your best set last time fell short of your range, the first set today starts lighter instead of repeating a weight you missed.",
+      "On light lifts like lateral raises, targets can use a half step, since a full jump is too big.",
+      "Backing off for Too heavy now drops one step. It could drop two.",
+      "Dips, pull-ups, chin-ups and push-ups with weight added now count your body weight, so targets drop by a sensible amount between sets. Keep your body weight up to date for the best numbers.",
+      "The plate calculator can load one side or both. T-bar and landmine lifts start on one side, and your choice is saved for each exercise.",
+    ],
+  },
   "1.46.0": {
     title: "Race reports",
     items: [

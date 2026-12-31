@@ -140,3 +140,12 @@ export function bigPlateAllowed(scope, muscleGroup) {
   if (scope === "lower") return BIG_PLATE_MUSCLE_GROUPS.includes(muscleGroup);
   return false;
 }
+
+// Where the plates go. Most lifts load both ends of a bar; a T-bar or
+// landmine loads one, and so does a plate on a belt or in your hands.
+// Only a starting point: whatever someone picks is saved per exercise.
+const HELD = /\bweighted\b|^plate\b(?!.?loaded)|weight plate/i; // no bar at all
+export function defaultPlateSides(name = "") {
+  return HELD.test(name) || /\bt-?\s?bar\b|landmine|meadows/i.test(name) ? 1 : 2;
+}
+export const defaultStartingWeight = (name, unit) => (HELD.test(name || "") ? 0 : unit === "kg" ? 20 : 45);
