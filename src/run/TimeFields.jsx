@@ -21,4 +21,4 @@ export default function TimeFields({ value, onChange, name = "" }) {
 }
 export const toFields = (sec) => (sec ? { h: sec >= 3600 ? String(Math.floor(sec / 3600)) : "", m: pad(Math.floor(sec / 60) % 60), s: pad(sec % 60) } : { h: "", m: "", s: "" });
 export const toSeconds = (t) => Number(t.h || 0) * 3600 + Number(t.m || 0) * 60 + Number(t.s || 0);
-export const clockText = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60; return h ? `${h}:${pad(m)}:${pad(sec % 60)}` : `${m}:${pad(sec % 60)}`; };
+export { clockText } from "../program/plan";

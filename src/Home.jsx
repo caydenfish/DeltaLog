@@ -36,6 +36,7 @@ import RunTab, { newestFirst } from "./run/RunTab";
 import RunIntro from "./run/RunIntro";
 import HrZones from "./run/HrZones";
 import RaceReport from "./run/RaceReport";
+import ShareRun from "./run/ShareRun";
 import Races from "./run/Races";
 import Shoes from "./run/Shoes";
 import ImportRuns from "./run/ImportScreen";
@@ -636,9 +637,10 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
   const training = useTraining(user.id, tracks);
   const trainingData = training.data;
   const [runDraft, setRunDraft] = useState(null); // { date, session, run } while the run form is open
-  const [raceOpen, setRaceOpen] = useState(null); // { id, date } of the race whose report is open
+  const [raceOpen, setRaceOpen] = useState(null); // id of the race whose report is open
+  const [sharing, setSharing] = useState(null); // { runId } or { programId } while the image sheet is open
   // A logged race opens its report, everything else opens the form.
-  const openRunDraft = (draft) => (draft.run && isRace(draft.run) ? setRaceOpen({ id: draft.run.id, date: draft.run.date }) : setRunDraft(draft));
+  const openRunDraft = (draft) => (draft.run && isRace(draft.run) ? setRaceOpen(draft.run.id) : setRunDraft(draft));
 
   const [runPanel, setRunPanel] = useState(null); // null | "zones" | "shoes" | "import" | "runs" | "races" | "types", opened from Run or Settings
   const [showLiftPrefs, setShowLiftPrefs] = useState(false);
@@ -1119,7 +1121,7 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
               : <RunTab user={user} training={training} onLogRun={openRunDraft} onAllRuns={() => setRunPanel("runs")} onRaces={() => setRunPanel("races")} />}
           </TabBody>
         )}
-        {tab === "program" && <TabBody wide={isDesktop}><ProgramScreen user={user} training={training} openId={openProgram} tracks={tracks} onStartLift={startPlannedLift} onLogRun={openRunDraft} onOpenFriends={() => setShowFriends(true)} /></TabBody>}
+        {tab === "program" && <TabBody wide={isDesktop}><ProgramScreen user={user} training={training} openId={openProgram} tracks={tracks} onStartLift={startPlannedLift} onLogRun={openRunDraft} onShare={(programId) => setSharing({ programId })} onOpenFriends={() => setShowFriends(true)} /></TabBody>}
         {tab === "home" && (<>
         {/* Header — a fixed flex sibling above the scrolling content, same pattern as the Start Workout bar below, rather than sticky positioning inside the scroll container (which never reliably stuck: the content div's ancestors only had minHeight set, so the whole page scrolled at the window level instead of the div clipping/scrolling internally). */}
         <div style={{ padding: "14px 12px 10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: T.bg, flexShrink: 0 }}>
@@ -1913,15 +1915,18 @@ export default function Home({ user, onStartWorkout, onResumeWorkout, activeWork
         return workouts.length + runs.length > 0 && <DaySheet date={dayOpen} workouts={workouts} runs={runs} units={units} onOpenWorkout={openWorkout} onOpenRun={openRun} onClose={() => setDayOpen(null)} />;
       })()}
       {raceOpen && trainingData && !runDraft && (() => {
-        // A race just saved has no id yet, so it's found by its day.
-        const race = trainingData.me.runs.find((x) => x.id === raceOpen.id) || (!raceOpen.id && trainingData.me.runs.filter((x) => isRace(x) && x.date === raceOpen.date).pop());
-        return race && <Overlay><RaceReport run={race} data={trainingData} onEdit={(run) => setRunDraft({ date: run.date, session: null, run })} onClose={() => setRaceOpen(null)} /></Overlay>;
+        const race = trainingData.me.runs.find((x) => x.id === raceOpen);
+        return race && <Overlay><RaceReport run={race} data={trainingData} onEdit={(run) => setRunDraft({ date: run.date, session: null, run })} onShare={() => setSharing({ runId: race.id })} onClose={() => setRaceOpen(null)} /></Overlay>;
       })()}
       {runDraft && trainingData && (
         <Overlay>
-          <LogRun user={user} draft={runDraft} data={trainingData} onCancel={() => setRunDraft(null)} onDone={(race) => { training.reload().then(() => setRaceOpen(race)); setRunDraft(null); }} />
+          <LogRun user={user} draft={runDraft} data={trainingData} onCancel={() => setRunDraft(null)} onDone={(saved) => { training.reload().then(() => { setRaceOpen(saved?.race ? saved.id : null); if (saved?.share) setSharing({ runId: saved.id }); }); setRunDraft(null); }} />
         </Overlay>
       )}
+      {sharing && trainingData && !runDraft && (() => {
+        const run = sharing.runId && trainingData.me.runs.find((x) => x.id === sharing.runId);
+        return (run || sharing.programId) && <ShareRun user={user} data={trainingData} run={run} programId={sharing.programId} onClose={() => setSharing(null)} />;
+      })()}
       {showTerms && <TermsViewer onClose={() => setShowTerms(false)} />}
       {showPrivacy && <PrivacyPolicy user={user} onClose={() => setShowPrivacy(false)} />}
       {showWhatsNew && <WhatsNew onClose={() => setShowWhatsNew(false)} />}

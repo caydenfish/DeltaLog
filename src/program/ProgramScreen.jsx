@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useBackLayer } from "../lib/backNav";
 import { displayName } from "../lib/social";
 import { InlineLoading } from "../LoadingSpinner";
-import { IconPlus, IconUsers } from "../Icons";
+import { IconPlus, IconShare, IconUsers } from "../Icons";
 import { BTN_RADIUS, BTN_TEXT } from "../lib/buttons";
 import { respondToInvite, setCheck } from "./api";
 import { dayLabel, daysBetween } from "./plan";
@@ -19,7 +19,7 @@ const remember = (id) => { try { localStorage.setItem(LAST, id); } catch { /* pr
 // Program: a plan of lifts and runs you write yourself, week by week up to
 // a date or one week that repeats. You can have several
 // going at once, each with its own goal and people.
-export default function ProgramScreen({ user, training, openId, tracks, onStartLift, onLogRun, onOpenFriends }) {
+export default function ProgramScreen({ user, training, openId, tracks, onStartLift, onLogRun, onShare, onOpenFriends }) {
   const { data, error: loadError, reload } = training;
   const [actionError, setActionError] = useState(null);
   const error = actionError || loadError;
@@ -109,10 +109,13 @@ export default function ProgramScreen({ user, training, openId, tracks, onStartL
               <div style={{ fontFamily: condensed, fontSize: 22, lineHeight: 1.15, fontWeight: 700, overflowWrap: "anywhere" }}>{program.name || "My week"}</div>
               {program.goal_date && <div style={{ marginTop: 2, fontSize: 13, color: T.soft }}>{dayLabel(program.goal_date, { weekday: "short", month: "short", day: "numeric" })}{daysOut > 0 && <> · <b style={{ fontFamily: display, fontSize: 15, color: T.accent }}>{daysOut}</b> {daysOut === 1 ? "day" : "days"} out</>}{daysOut === 0 && <> · <b style={{ color: T.accent }}>Today</b></>}</div>}
             </div>
-            <button onClick={() => setSheet("people")} style={{ ...outline, flexShrink: 0, display: "flex", alignItems: "center", gap: 7, padding: "0 12px" }}>
+            <div style={{ flexShrink: 0, display: "flex", gap: 8 }}>
+            <button onClick={() => onShare(program.id)} aria-label="Share as an image" style={{ ...outline, width: 44, padding: 0, display: "flex", alignItems: "center", justifyContent: "center" }}><IconShare size={18} /></button>
+            <button onClick={() => setSheet("people")} style={{ ...outline, display: "flex", alignItems: "center", gap: 7, padding: "0 12px" }}>
               <IconUsers size={17} />
               {program.people.length > 1 || waiting ? `${program.people.length} ${program.people.length === 1 ? "person" : "people"}${waiting ? `, ${waiting} invited` : ""}` : program.isOwner ? "Add people" : "People"}
             </button>
+            </div>
           </div>
           {tab === "week"
             ? <WeekTab key={program.id} onPlanLead={() => setSheet("lead")} program={program} today={today} shoes={data.shoes} tracks={tracks} busy={busy} onOpen={openSession} onStartLift={onStartLift} onLogRun={(date) => onLogRun({ date, session: null, run: null })} />

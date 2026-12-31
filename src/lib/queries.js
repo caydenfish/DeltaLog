@@ -1779,12 +1779,17 @@ export async function resetAllUserData(userId) {
 // deleted, so this has to happen first, via the Storage API, while the
 // user's session (and their storage RLS ownership) is still valid.
 async function emptyUserStorageFolder(bucket, userId) {
-  const { data: files, error: listErr } = await supabase.storage.from(bucket).list(userId);
-  if (listErr) throw listErr;
-  if (!files || files.length === 0) return;
-  const paths = files.map((f) => `${userId}/${f.name}`);
-  const { error: removeErr } = await supabase.storage.from(bucket).remove(paths);
-  if (removeErr) throw removeErr;
+  // A listing stops at its limit (100 unless asked), so keep going until
+  // it's empty, or until nothing more can be removed.
+  for (;;) {
+    const { data: files, error: listErr } = await supabase.storage.from(bucket).list(userId, { limit: 1000 });
+    if (listErr) throw listErr;
+    if (!files || files.length === 0) return;
+    const paths = files.map((f) => `${userId}/${f.name}`);
+    const { data: removed, error: removeErr } = await supabase.storage.from(bucket).remove(paths);
+    if (removeErr) throw removeErr;
+    if (!removed || removed.length === 0) return;
+  }
 }
 
 // Full, permanent account deletion — not just data, the login itself.

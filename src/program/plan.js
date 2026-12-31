@@ -40,6 +40,8 @@ export function formatPace(secPerMi) {
   const s = Math.round(secPerMi);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
+const two = (n) => String(n).padStart(2, "0");
+export const clockText = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60; return h ? `${h}:${two(m)}:${two(sec % 60)}` : `${m}:${two(sec % 60)}`; };
 // A planned run is by distance or by time: "Easy 3 mi", "Recovery 15 to 20 min".
 export function sessionLabel(s) {
   if (s.kind !== "run") return s.name;

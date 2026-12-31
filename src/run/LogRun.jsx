@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { IconShare } from "../Icons";
 import { deleteRun, saveRun } from "../program/api";
 import { SURFACES, dayLabel, defaultShoe, exactMiles, formatPace, heartTarget, isRace, isRaceSession, runLabel, runVsLift, sessionDetail, sessionLabel, settingsOn, shoeFullName, suggestShoe, zoneOf } from "../program/plan";
 import { KeypadForm, NumField } from "./Keypad";
 import { DISTANCES, distanceOf } from "../program/raceReport";
+import PhotoPick from "./PhotoPick";
+import { deleteRunPhotos, loadRunPhoto, saveRunPhoto } from "./photo";
 import { offeredRunTypes, typeCols } from "./runTypes";
 import TimeFields, { toFields, toSeconds } from "./TimeFields";
 import { T, Header, Field, Choices, ErrorNote, input, hero, outline, quiet, display } from "../program/ui";
@@ -15,7 +18,8 @@ const clock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const big = { height: 56, fontFamily: display, fontSize: 24, fontWeight: 700 };
 
 // One run, planned or not. Which side of a lift it fell on is worked out
-// from the times, never asked.
+// from the times, never asked. onDone gets { id, race, share } once it's
+// saved, or nothing when it was deleted.
 export default function LogRun({ user, draft, data, onCancel, onDone }) {
   const { session, run } = draft;
   // Pairs in rotation, plus whatever a saved run was already logged with.
@@ -43,7 +47,14 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
   // have just finished; for an earlier day it stays blank until typed.
   const [openedAt] = useState(() => new Date());
   const [start, setStart] = useState(run ? (run.started_at ? clock(new Date(run.started_at)) : "") : null);
-  const [saving, setSaving] = useState(false);
+  const [photo, setPhoto] = useState({ url: null, blob: null, had: false }); // `blob` is one not uploaded yet
+  useEffect(() => {
+    let left = false;
+    if (run) loadRunPhoto(user.id, run.id).then((url) => { if (!left && url) setPhoto((x) => (x.blob ? { ...x, had: true } : { url, blob: null, had: true })); }).catch(() => {});
+    return () => { left = true; };
+  }, [run, user.id]);
+  const [savedId, setSavedId] = useState(run?.id || null); // set once the run is in, even if its photo isn't
+  const [saving, setSaving] = useState(null); // null | "save" | "share"
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState(null);
 
@@ -60,7 +71,7 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
   const zone = zoneOf(Number(hr), zones.hr_zones);
   const aim = session && heartTarget(session, zones);
 
-  async function save() {
+  async function save(then) {
     if (!date || date > data.today) return setError("Pick today or an earlier day.");
     if (!(mi > 0 && mi < 200)) return setError("Add the distance in miles.");
     if (!(total > 0) || Number(time.s || 0) > 59) return setError("Add your time. Seconds go up to 59.");
@@ -69,32 +80,43 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
     if (racing && half && (half >= total || Number(halfway.s || 0) > 59)) return setError("The halfway time should be less than your finish.");
     const goal = info.goal_sec || goalFor?.people[0].goal?.goal_sec;
     const about = Object.fromEntries(Object.entries({ ...info, half_sec: half || undefined, goal_sec: goal || undefined }).filter(([, v]) => v));
-    setSaving(true); setError(null);
+    setSaving(then); setError(null);
     const num = (v) => (v === "" ? null : Number(v));
     try {
-      await saveRun(user.id, {
-        ...(run ? { id: run.id } : {}), date, run_type: type, surface, distance_mi: Math.round(mi * 100) / 100, duration_sec: total,
+      const id = await saveRun(user.id, {
+        ...(savedId ? { id: savedId } : {}), date, run_type: type, surface, distance_mi: Math.round(mi * 100) / 100, duration_sec: total,
         avg_hr: num(hr), shoe_id: shoe || null, started_at: startedAt, notes: notes.trim(), race_name: racing ? race.trim() || null : null,
         ...(racing || run?.race_info ? { race_info: racing && Object.keys(about).length ? about : null } : {}),
       });
-      onDone(racing ? { id: run?.id || null, date } : null);
-    } catch (e) { setError(e.message); setSaving(false); }
+      setSavedId(id);
+      try {
+        if (photo.blob) await saveRunPhoto(user.id, id, photo.blob);
+        else if (photo.had && !photo.url) await deleteRunPhotos(user.id, [id]);
+      } catch {
+        setError(photo.blob ? "Your run is saved, but the photo didn't upload. Try again, or remove the photo." : "Your run is saved, but the photo couldn't be removed. Try again.");
+        return setSaving(null);
+      }
+      onDone({ id, race: racing, share: then === "share" });
+    } catch (e) { setError(e.message); setSaving(null); }
   }
   async function remove() {
-    setSaving(true);
-    try { await deleteRun(run.id); onDone(); } catch (e) { setError(e.message); setSaving(false); }
+    setSaving("save");
+    try { await deleteRun(user.id, run.id); onDone(null); } catch (e) { setError(e.message); setSaving(null); }
   }
 
   return (
     <>
-      <Header title={run ? "EDIT RUN" : "LOG RUN"}><button onClick={onCancel} style={quiet}>Cancel</button></Header>
+      <Header title={run ? "EDIT RUN" : "LOG RUN"}><button onClick={() => (savedId && !run ? onDone(null) : onCancel())} style={quiet}>Cancel</button></Header>
       <KeypadForm
         onChange={() => setError(null)}
         style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 14 }}
         footer={(
           <div style={{ flexShrink: 0, padding: "12px 16px calc(16px + env(safe-area-inset-bottom))", borderTop: `1px solid ${T.line}`, display: "flex", flexDirection: "column", gap: 10 }}>
             <ErrorNote>{error}</ErrorNote>
-            <button onClick={save} disabled={saving} style={{ ...hero, opacity: saving ? 0.5 : 1 }}>{saving ? "Saving…" : "Save run"}</button>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button onClick={() => save("share")} disabled={!!saving} style={{ ...outline, flexShrink: 0, height: 52, display: "flex", alignItems: "center", gap: 7, opacity: saving ? 0.5 : 1 }}><IconShare size={16} />{saving === "share" ? "Saving…" : "Save and share"}</button>
+              <button onClick={() => save("save")} disabled={!!saving} style={{ ...hero, opacity: saving ? 0.5 : 1 }}>{saving === "save" ? "Saving…" : "Save run"}</button>
+            </div>
           </div>
         )}
       >
@@ -141,8 +163,9 @@ export default function LogRun({ user, draft, data, onCancel, onDone }) {
           </>
         )}
         <Field label="Notes"><input value={notes} maxLength={500} onChange={(e) => { setNotes(e.target.value); setError(null); }} placeholder="How did it feel?" style={input} /></Field>
+        <Labeled text="Photo (only you can see it)"><PhotoPick url={photo.url} busy={!!saving} onPick={(blob) => { setPhoto((x) => ({ ...x, url: URL.createObjectURL(blob), blob })); }} onRemove={() => { setPhoto((x) => ({ ...x, url: null, blob: null })); setError(null); }} onError={setError} /></Labeled>
         {run && (confirming
-          ? <div style={{ display: "flex", gap: 8 }}><button onClick={() => setConfirming(false)} style={{ ...outline, flex: 1 }}>Keep it</button><button onClick={remove} disabled={saving} style={{ ...outline, flex: 1, color: T.danger }}>Delete run</button></div>
+          ? <div style={{ display: "flex", gap: 8 }}><button onClick={() => setConfirming(false)} style={{ ...outline, flex: 1 }}>Keep it</button><button onClick={remove} disabled={!!saving} style={{ ...outline, flex: 1, color: T.danger }}>Delete run</button></div>
           : <button onClick={() => setConfirming(true)} style={{ ...quiet, alignSelf: "flex-start", padding: 0, fontSize: 14 }}>Delete run</button>)}
       </KeypadForm>
     </>

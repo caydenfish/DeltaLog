@@ -5,6 +5,23 @@
 // this one just says more.
 export const VERSION_HISTORY = [
   {
+    version: "1.47.0",
+    date: "2026-12-31",
+    items: [
+      "No migration. Run photos (run/photo.js) live in the private progress-photos bucket as `<user>/run-<run id>.jpg`, so there's no column to keep in step: createSignedUrl says whether one exists. Same owner-only storage policies as progress photos, so people in a shared program can't open them.",
+      "shrinkPhoto() redraws to 2400px JPEG before upload, which also drops EXIF (location included).",
+      "deleteRun() and undoImport() remove the photos of the runs they delete, best effort.",
+      "emptyUserStorageFolder() now loops: list() stops at 100 files by default, so an account with more left files behind on delete or reset.",
+      "ExportSheet.jsx: the preview, photo crop, format, title, accent, include and save/share parts of ExportWorkoutModal, moved out so runs share them. Workouts pass their layouts in and look the same. Added tabs over the layouts and an optional photo bar.",
+      "Fixed text offset in the first export of a session: html2canvas measures each font at normal weight and caches the baseline, and Saira Condensed 500 hadn't loaded. loadFonts() loads the faces before capture.",
+      "Brand on exported images uses fixed colours (Logo and Wordmark take ink and metal). It followed the app theme, so light themes printed it dark on dark.",
+      "run/story.js (pure): runStory() and programStory() build everything the layouts say, as of the run's day, or today from the Program screen. Highlights are only claimed with 5 or more earlier runs.",
+      "run/storyLayouts.jsx: 14 layouts. Program: run + plan, run + week, the plan, every day, this week, countdown. Run: cover, shoe box, photo split, polaroid, race bib (races only), scoreboard, poster, receipt. Names are measured and shrunk to fit since html2canvas can't draw ellipses. Stories keep text out of Instagram's top and bottom strips.",
+      "saveRun() returns the run's id. LogRun keeps it, so a failed photo upload can be retried without logging the run twice.",
+      "The runImagePrefs pref remembers the layout per tab, format, accent and what to include. Goal time defaults to off.",
+    ],
+  },
+  {
     version: "1.46.1",
     date: "2026-12-30",
     items: [

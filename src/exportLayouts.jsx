@@ -1,4 +1,5 @@
-// Export image layouts for ExportWorkoutModal. Every layout renders into
+// Workout image layouts, and the parts the run layouts share
+// (run/storyLayouts.jsx). Every layout renders into
 // a fixed W x H box (W = 270 CSS px; H from the chosen format) so the same
 // component serves the live preview, the scaled-down picker thumbnails
 // and the html2canvas capture (scaled to 1080 px wide at save time).
@@ -22,12 +23,12 @@ export const heightFor = (fmt) => Math.round(W * (FORMATS.find((f) => f.key === 
 
 export const ACCENTS = ["#C4A35A", "#D9894A", "#6A9E80", "#2E8BE8", "#E6E3D9"];
 
-const C = { bg: "#121418", surface: "#1B1E23", surface2: "#24282E", line: "#2F343B", text: "#E6E3D9", dim: "#8F949C", green: "#6A9E80", amber: "#D9894A", down: "#D9894A" };
+export const C = { bg: "#121418", surface: "#1B1E23", surface2: "#24282E", line: "#2F343B", text: "#E6E3D9", dim: "#8F949C", green: "#6A9E80", amber: "#D9894A", down: "#D9894A" };
 const BC = "'Saira Condensed', sans-serif";
 // Same faces as the app: Chakra Petch display, Saira text.
 const SANS = "'Saira', sans-serif";
 const MONO = SANS;
-const nowrap = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
+export const nowrap = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
 
 export function alpha(hex, a) {
   const h = hex.replace("#", "");
@@ -35,7 +36,7 @@ export function alpha(hex, a) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 // Text that sits on an accent fill: dark on light accents, light otherwise.
-function onAccent(hex) {
+export function onAccent(hex) {
   const n = parseInt(hex.replace("#", ""), 16);
   const l = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
   return l > 0.6 ? C.bg : "#fff";
@@ -61,16 +62,19 @@ const prCount = (k) => (k.o.showPRs && k.st ? k.st.prExerciseCount : 0);
 const cap = (k, story, post, square) => ({ story, post, square })[k.fmt];
 const shortDate = (k) => new Date(k.d.completedAt || Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
-function Brand({ size = 13, color }) {
+// Images are dark in every theme, so the logo is too. `color` prints it in
+// one ink, for layouts on an accent fill.
+const GOLD = "#C4A35A";
+export function Brand({ size = 13, color }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-      <Logo size={size * 1.5} />
-      {color ? <span style={{ fontFamily: "'Saira Condensed', sans-serif", fontWeight: 700, fontSize: size, color, letterSpacing: 0.3 }}>DeltaLog</span> : <Wordmark size={size} />}
+      <Logo size={size * 1.5} ink={color || C.text} metal={color || GOLD} />
+      {color ? <span style={{ fontFamily: "'Saira Condensed', sans-serif", fontWeight: 700, fontSize: size, color, letterSpacing: 0.3 }}>DeltaLog</span> : <Wordmark size={size} ink={C.text} metal={GOLD} />}
     </div>
   );
 }
 
-function Stat({ value, label, size = 20, color = C.text, dim = C.dim }) {
+export function Stat({ value, label, size = 20, color = C.text, dim = C.dim }) {
   return (
     <div style={{ minWidth: 0 }}>
       <div style={{ fontFamily: "'Saira Condensed', sans-serif", fontSize: size, fontWeight: 700, lineHeight: 1, color, ...nowrap }}>{value}</div>
@@ -107,7 +111,7 @@ function More({ n, color = C.dim }) {
   return <div style={{ fontFamily: SANS, fontSize: 8.5, color, marginTop: 4 }}>+{n} more exercise{n === 1 ? "" : "s"}</div>;
 }
 
-function Photo({ k, w, h, style }) {
+export function Photo({ k, w, h, style }) {
   if (!k.photo) return <div style={{ width: w, height: h, background: C.surface2, ...style }} />;
   return <img src={k.photo} alt="" style={{ display: "block", width: w, height: h, objectFit: "cover", ...style }} />;
 }
@@ -301,7 +305,8 @@ function PhotoOverlay(k) {
   return (
     <div style={{ position: "relative", height: "100%" }}>
       <Photo k={k} w={W} h={H} style={{ position: "absolute", inset: 0 }} />
-      <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: 60, background: "linear-gradient(180deg, rgba(10,11,13,0.6), rgba(10,11,13,0))" }} />
+      {/* Full height, so the row html2canvas repeats at a gradient's end is off the image */}
+      <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: H + 3, background: `linear-gradient(180deg, rgba(10,11,13,0.6) 0px, rgba(10,11,13,0) 60px, rgba(10,11,13,0) ${H + 3}px)` }} />
       <div style={{ position: "absolute", top: 14, left: 14 }}><Brand /></div>
       <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "rgba(10,11,13,0.84)", padding: "12px 14px 14px" }}>
         <div style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: 24, fontWeight: 700, color: C.text, ...nowrap }}>{o.title}{o.showDate ? <span style={{ color: C.dim, fontSize: 16 }}>{`  ${shortDate(k)}`}</span> : null}</div>
@@ -645,8 +650,8 @@ export function photoBoxFor(layoutKey, H) {
   return { w: W, h: H };
 }
 
-export function ExportFrame({ layout, ctx, frameRef }) {
-  const L = LAYOUTS.find((l) => l.key === layout) || LAYOUTS[0];
+export function ExportFrame({ layouts = LAYOUTS, layout, ctx, frameRef }) {
+  const L = layouts.find((l) => l.key === layout) || layouts[0];
   const H = ctx.H;
   return (
     <div ref={frameRef} style={{ width: W, height: H, background: C.bg, position: "relative", overflow: "hidden", boxSizing: "border-box", color: C.text }}>

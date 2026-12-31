@@ -197,6 +197,10 @@ const SECTIONS = [
         body: "Log a run with the type Race to get a report. It compares your result with what your last test or race pointed to, your goal and your best at that distance, then looks at your pacing and the weeks before. Halfway time, course, weather and effort are optional, and each one makes the report more useful. Heat and hills are pointed out but not corrected for. Races you held back in, trail races and downhill ones aren't used for projections. All your races are on the Run screen.",
       },
       {
+        term: "Images of your runs and program",
+        body: "Tap Save and share when you log a run, or open an old run and do the same. A race has the button on its report. Add a photo there or on the run itself. Program images show your run with the plan, the week or a countdown; Run images show the run alone. An older run's image shows the plan as it stood that day. To share the plan as it is today, tap the share button on the Program screen. It never includes other people in your program.",
+      },
+      {
         term: "Before A Plan Starts",
         body: "If your program starts on a later Monday, you can plan the days until then from the Week screen or under Edit. Running stays easy, the long run stops at your longest of the last 30 days, and legs become optional within 3 days of your first hard run. These days show as a lead-in and don't count as a week of the plan.",
       },

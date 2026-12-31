@@ -99,7 +99,7 @@ export default function DangerZone({ user, onClose, onDataReset }) {
               <>
                 <div style={{ color: T.text, fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Delete account</div>
                 <div style={{ color: T.dim, fontSize: 12, marginBottom: 12, lineHeight: 1.4 }}>
-                  Permanently deletes your account and every piece of data tied to it — workouts, templates, custom exercises, progress photos, and your login itself. You won't be able to sign back in with this email afterward.
+                  Permanently deletes your account and every piece of data tied to it — workouts, templates, custom exercises, progress and run photos, and your login itself. You won't be able to sign back in with this email afterward.
                 </div>
                 <button onClick={() => { setDeleteAccountConfirm(true); setDeleteConfirmText(""); }} style={{ width: "100%", padding: "12px 0", border: `1px solid ${T.danger}`, background: "none", color: T.danger, fontSize: 15, fontWeight: 700, ...BTN_TEXT, borderRadius: BTN_RADIUS }}>
                   Delete Account

@@ -4,13 +4,14 @@ import { raceReport } from "../program/raceReport";
 import { timeText } from "../program/raceTime";
 import { SOURCES } from "../program/sources";
 import { clockText } from "./TimeFields";
+import { IconShare } from "../Icons";
 import { T, Header, display, outline, quiet, section } from "../program/ui";
 
 const TONE = { good: T.greenText, watch: T.amber, plain: T.control };
 const LABELS = { flat: "Flat course", hilly: "Hilly course", downhill: "Downhill course", cool: "Cool", warm: "Warm", hot: "Hot", all_out: "All out", held_back: "Held back" };
 
 // What one race says: how it compares and what to change next time.
-export default function RaceReport({ run, data, onEdit, onClose }) {
+export default function RaceReport({ run, data, onEdit, onShare, onClose }) {
   useBackLayer(1, onClose, 30);
   const { me, races, shoes, today } = data;
   const r = raceReport(run, me, races);
@@ -34,6 +35,7 @@ export default function RaceReport({ run, data, onEdit, onClose }) {
           </div>
           {r.record && <Line good={r.record.by > 0}>{r.record.by > 0 ? `Your best ${r.record.label} by ${diff(r.record.by)}` : `${diff(r.record.by)} off your best ${r.record.label}, ${dayLabel(r.record.past.date, { month: "short", year: "numeric" })}`}</Line>}
           {r.goal && <Line good={r.goal.by >= 0}>{r.goal.by >= 0 ? `Beat your ${timeText(r.goal.sec)} goal by ${diff(r.goal.by)}` : `${diff(r.goal.by)} over your ${timeText(r.goal.sec)} goal`}</Line>}
+          <button onClick={onShare} style={{ ...outline, width: "100%", marginTop: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 7 }}><IconShare size={16} />Share as an image</button>
         </div>
         <section>
           <h2 style={{ ...section, marginBottom: 6 }}>What stands out</h2>

@@ -32,9 +32,9 @@ const GLITCH_CSS = `
 @media (prefers-reduced-motion: reduce) { .dl-live * { animation: none !important; } }
 `;
 
-export function MarkBarbell() {
+export function MarkBarbell({ metal = T.accent }) {
   return (
-    <g fill={T.accent}>
+    <g fill={metal}>
       <rect x="20" y="72.5" width="80" height="5" />
       <rect x="8" y="54" width="11" height="42" rx="1" />
       <rect x="0" y="61" width="7" height="28" rx="1" />
@@ -44,10 +44,10 @@ export function MarkBarbell() {
   );
 }
 
-export function MarkDelta({ plain = false, live = false }) {
+export function MarkDelta({ plain = false, live = false, ink = T.text }) {
   const id = useId().replace(/:/g, "");
   const tri = { fill: "none", strokeWidth: plain ? 11 : 9, strokeLinejoin: "miter", strokeMiterlimit: 10 };
-  if (!live) return <polygon points={DELTA} {...tri} stroke={T.text} />;
+  if (!live) return <polygon points={DELTA} {...tri} stroke={ink} />;
   const band = (key, y, h) => <clipPath id={`${id}${key}`}><rect x="-20" y={y} width="160" height={h} /></clipPath>;
   const clip = (key) => `url(#${id}${key})`;
   return (
@@ -85,22 +85,24 @@ export function MarkDelta({ plain = false, live = false }) {
   );
 }
 
-export default function Logo({ size = 40, plain = false, live = false }) {
+// `ink` and `metal` are for exported images, which keep their own colours
+// whatever the theme.
+export default function Logo({ size = 40, plain = false, live = false, ink, metal }) {
   const height = (size * 100) / 120;
   return (
     <svg width={size} height={height} viewBox="0 0 120 100" style={{ display: "block", overflow: "visible" }} role="img" aria-label="DeltaLog">
-      <MarkBarbell />
-      <MarkDelta plain={plain} live={live} />
+      <MarkBarbell metal={metal} />
+      <MarkDelta plain={plain} live={live} ink={ink} />
     </svg>
   );
 }
 
 // Wordmark: "Delta" matches the delta (text color), "Log" the barbell (gold).
-export function Wordmark({ size = 26 }) {
+export function Wordmark({ size = 26, ink = T.text, metal = T.accent }) {
   return (
     <span style={{ fontFamily: "'Chakra Petch', sans-serif", fontSize: size, fontWeight: 700, letterSpacing: 0.3, whiteSpace: "nowrap" }}>
-      <span style={{ color: T.text }}>Delta</span>
-      <span style={{ color: T.accent }}>Log</span>
+      <span style={{ color: ink }}>Delta</span>
+      <span style={{ color: metal }}>Log</span>
     </span>
   );
 }

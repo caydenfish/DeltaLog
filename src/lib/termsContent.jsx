@@ -19,7 +19,7 @@ export function TermsBody({ T }) {
 
       <p><strong style={{ color: T.text }}>4. Limitation of liability.</strong> To the fullest extent permitted by law, the developer of DeltaLog is not liable for any direct, indirect, incidental, or consequential damages arising from use of the app, including personal injury.</p>
 
-      <p><strong style={{ color: T.text }}>5. Your data.</strong> Workout data, body weight, and any progress photos you upload are stored to provide the app's features and are treated as private to your account, not shared with or sold to third parties. See the Privacy Policy in Settings for full detail.</p>
+      <p><strong style={{ color: T.text }}>5. Your data.</strong> Workout data, body weight, and any progress or run photos you upload are stored to provide the app's features and are treated as private to your account, not shared with or sold to third parties. See the Privacy Policy in Settings for full detail.</p>
 
       <p><strong style={{ color: T.text }}>6. Changes.</strong> These terms may be updated from time to time. Continued use of the app after a change constitutes acceptance of the updated terms.</p>
     </>

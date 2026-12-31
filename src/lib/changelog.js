@@ -9,6 +9,19 @@
 // anything special) or write a short "small fixes and polish" line.
 
 export const CHANGELOG = {
+  "1.47.0": {
+    title: "Share your runs and your program",
+    items: [
+      "Add a photo to any run, then tap Save and share to turn it into an image for your story or feed.",
+      "Program images: your run with the whole plan under it, your week ticking off, every day of the plan on one page, and a countdown to race day.",
+      "Run images: a photo cover, a shoe box label with the miles on your pair, a race bib, a receipt and more.",
+      "Share your program without a run too. Tap the share button on the Program screen.",
+      "Pick what shows. Your goal time stays off until you turn it on.",
+      "Run photos are only visible to you, and where they were taken is removed.",
+      "Fixed the first image you saved sometimes having its big numbers too high.",
+      "The logo on images is readable in light themes.",
+    ],
+  },
   "1.46.1": {
     title: "Targets that stay in your range",
     items: [

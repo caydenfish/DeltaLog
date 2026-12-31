@@ -5,6 +5,7 @@ import { supabase } from "../lib/supabaseClient";
 import { toLocalDateStr } from "../lib/time";
 import { displayName } from "../lib/social";
 import { addDays, mondayOf } from "./plan";
+import { deleteRunPhotos } from "../run/photo";
 
 // Set when the app is deployed before the migration has been run.
 const MISSING = new Set(["42P01", "42703", "PGRST202", "PGRST204", "PGRST205"]);
@@ -100,9 +101,12 @@ export const setCheck = (userId, date, sessionId, on) => ok(on
   ? supabase.from("program_checks").upsert({ user_id: userId, date, session_id: sessionId }, { onConflict: "user_id,date,session_id" })
   : supabase.from("program_checks").delete().eq("user_id", userId).eq("date", date).eq("session_id", sessionId));
 
-export const saveRun = (userId, run) => ok(run.id
-  ? supabase.from("runs").update(run).eq("id", run.id).eq("user_id", userId)
-  : supabase.from("runs").insert({ ...run, user_id: userId }));
+// Saves a run and gives back its id.
+export async function saveRun(userId, run) {
+  if (!run.id) return (await ok(supabase.from("runs").insert({ ...run, user_id: userId }).select("id").single())).id;
+  await ok(supabase.from("runs").update(run).eq("id", run.id).eq("user_id", userId));
+  return run.id;
+}
 // Adds imported runs. The database ignores any it already has from the
 // same source, so a retry after a dropped connection is safe.
 export async function importRuns(userId, runs, importId) {
@@ -110,8 +114,17 @@ export async function importRuns(userId, runs, importId) {
     await ok(supabase.from("runs").upsert(runs.slice(i, i + 200).map((r) => ({ ...r, user_id: userId, import_id: importId })), { onConflict: "user_id,source,source_id", ignoreDuplicates: true }));
   }
 }
-export const undoImport = (userId, importId) => ok(supabase.from("runs").delete().eq("user_id", userId).eq("import_id", importId));
-export const deleteRun = (id) => ok(supabase.from("runs").delete().eq("id", id));
+// Deleting runs takes their photos too. A photo that won't go is left
+// behind rather than bringing the run back; only its owner can open it.
+const dropPhotos = (userId, ids) => deleteRunPhotos(userId, ids).catch(() => {});
+export async function undoImport(userId, importId) {
+  const gone = await ok(supabase.from("runs").delete().eq("user_id", userId).eq("import_id", importId).select("id"));
+  await dropPhotos(userId, gone.map((r) => r.id));
+}
+export async function deleteRun(userId, id) {
+  await ok(supabase.from("runs").delete().eq("id", id).eq("user_id", userId));
+  await dropPhotos(userId, [id]);
+}
 
 // Saves a pair (new when id is null). Each run type has one default pair,
 // so claiming a type takes it off whichever pair had it.
